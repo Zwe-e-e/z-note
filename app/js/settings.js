@@ -340,6 +340,7 @@
     const body = h('div');
     const panes = { style: ['Style', stylePane], data: ['Sync & backup', dataPane], keys: ['Shortcuts', keysPane],
       updates: ['Updates', () => ZN.updates.pane(!!checkUpdates)] };
+    if (ZN.ai) panes.ai = ['AI connection', ZN.ai.pane];
     const tabs = h('div.tabs', { role: 'tablist' });
     const show = id => {
       tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.id === id));

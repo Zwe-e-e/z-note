@@ -28,6 +28,7 @@
     lastAt: 0,
     lastError: ''
   });
+  sync.activity = () => ({ busy, paused: paused > 0, pauseDepth: paused });
 
   /* ---------- small file helpers ---------- */
   function exclusive(task) {

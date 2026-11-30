@@ -67,6 +67,7 @@
   async function installAutomatically(release) {
     if (installing) return;
     installing = true;
+    if (ZN.ai) await ZN.ai.disconnect('AI access is paused while Z Note prepares an update.');
     const S = ZN.store, native = ZN.updateNative;
     const frozen = Array.from(document.querySelectorAll('#app, .modal')).map(el => ({ el, inert: el.inert }));
     frozen.forEach(item => { item.el.inert = true; });
