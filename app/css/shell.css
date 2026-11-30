@@ -441,7 +441,11 @@ html[data-paper="night"] .seg button.on { color: var(--ink); }
 .set-note { font: 400 13.5px/1.55 var(--font-body); color: var(--ink-2); }
 .set-note b { color: var(--ink); }
 .set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1.5px dashed var(--rule-2); margin: 0 0 18px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1.5px dashed var(--rule-2); margin: 0 0 18px; }
+.ai-permissions { display: grid; gap: 12px; max-height: 190px; overflow: auto; }
+.ai-choice { display: flex; gap: 8px; align-items: center; font: 400 14px/1.45 var(--font-body); }
+.ai-choice input { accent-color: var(--accent); flex: 0 0 auto; }
+.ai-list-choice { margin-left: 24px; }
 .tab {
   border: 0; background: transparent; padding: 8px 14px 9px; color: var(--ink-3);
   font: 400 19px/1 var(--font-hand); -webkit-text-stroke: .25px currentColor; border-radius: 8px 8px 0 0; position: relative;
