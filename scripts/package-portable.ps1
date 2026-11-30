@@ -2,7 +2,7 @@
 # Run from any directory: powershell -NoProfile -File scripts/package-portable.ps1
 # Fixed ordering and ZIP timestamps make identical inputs reproducible on the
 # same PowerShell/.NET runtime. No personal notebook or repository scan is used.
-param([string]$NativeHostPath, [switch]$LegacyUpdater, [switch]$UpdateAsset)
+param([string]$NativeHostPath, [switch]$LegacyUpdater, [switch]$UpdateAsset, [switch]$WithCodex, [switch]$Preview)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -10,13 +10,16 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $projectRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$outputDirectory = Join-Path $projectRoot 'downloads'
+$outputDirectory = Join-Path $projectRoot $(if ($Preview) { '.public-release/codex-preview' } else { 'downloads' })
 $version = [IO.File]::ReadAllText((Join-Path $projectRoot 'VERSION.txt')).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION.txt must contain an app release version such as 2.2.0.' }
 # Current-org helpers (v2.5.0+) accept the icon launcher. Include it in the
 # canonical update asset so launcher fixes reach installed applications too.
 # Keep the older 37-file option for rebuilding historical migration packages.
 if ($LegacyUpdater -and $UpdateAsset) { throw 'Choose UpdateAsset or LegacyUpdater, not both.' }
+if ($WithCodex -and ($UpdateAsset -or $LegacyUpdater)) {
+    throw 'Codex installer files belong only in the full portable download. The updater must retain its existing runtime file set.'
+}
 if ($LegacyUpdater -and [version]$version -ge [version]'2.6.3') {
     throw 'v2.6.3 and later require the launcher in the update ZIP. Use -UpdateAsset.'
 }
@@ -26,7 +29,9 @@ $outputPath = Join-Path $outputDirectory $archiveName
 # Embed the release version for offline file:// use; VERSION.txt is the source
 # of truth. The app never needs to fetch a file or contact a server for it.
 $versionScript = "/* Generated from VERSION.txt by scripts/package-portable.ps1. */`nwindow.ZN.version = '$version';`n"
-[IO.File]::WriteAllText((Join-Path $projectRoot 'app/js/version.js'), $versionScript, [Text.UTF8Encoding]::new($false))
+$utf8 = [Text.UTF8Encoding]::new($false)
+if (-not $Preview) { [IO.File]::WriteAllText((Join-Path $projectRoot 'app/js/version.js'), $versionScript, $utf8) }
+$generated = @{ 'app/js/version.js' = $utf8.GetBytes($versionScript) }
 
 # Add new runtime assets explicitly here after review. Never package app data,
 # backup exports, development configuration, or files selected by a wildcard.
@@ -71,6 +76,21 @@ $versionScript = "/* Generated from VERSION.txt by scripts/package-portable.ps1.
     'app/native/ZNoteHost.exe'
 )
 if ($LegacyUpdater) { $files = @($files | Where-Object { $_ -ne 'Z Note.exe' }) }
+if ($WithCodex) {
+    $files += @(
+        'Install Z Note for Codex.cmd'
+        'app/codex/install.ps1'
+        'app/codex/.agents/plugins/marketplace.json'
+        'app/codex/plugins/z-note-mcp/plugin.json'
+        'app/codex/plugins/z-note-mcp/mcp.json'
+        'app/codex/plugins/z-note-mcp/README.md'
+        'app/codex/plugins/z-note-mcp/LICENSE'
+        'app/codex/plugins/z-note-mcp/assets/icon.png'
+        'app/codex/plugins/z-note-mcp/skills/z-note/SKILL.md'
+        'app/codex/plugins/z-note-mcp/dist/server.mjs'
+        'app/codex/plugins/z-note-mcp/dist/THIRD_PARTY_NOTICES.txt'
+    )
+}
 [Array]::Sort($files, [StringComparer]::Ordinal)
 $allowed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $sourcePaths = @{}
@@ -89,8 +109,25 @@ foreach ($relative in $files) {
     $sourcePaths[$relative] = $sourcePath
 }
 
-# Verify the actual app HTML refers only to assets that will be in this ZIP.
+# Keep the updater's historical 38 runtime paths. AI source modules remain
+# separate during development, but are bundled before main.js in both archives.
+# Optional Codex installer files are deliberately absent from update archives.
 $html = [IO.File]::ReadAllText((Join-Path $projectRoot 'Z Note.html'))
+$aiSources = @('app/js/ai-commands.js', 'app/js/ai.js')
+$aiSourceCount = @($aiSources | Where-Object { [IO.File]::Exists((Join-Path $projectRoot $_)) }).Count
+if ($aiSourceCount -gt 0 -and $aiSourceCount -ne $aiSources.Count) { throw 'Both AI source modules are required for packaging.' }
+if ($aiSourceCount -gt 0) {
+    $scriptSequence = '<script\s+src=["'']app/js/ai-commands\.js["'']\s*></script>\s*<script\s+src=["'']app/js/ai\.js["'']\s*></script>\s*(?=<script\s+src=["'']app/js/main\.js["'']\s*></script>)'
+    if ([regex]::Matches($html, $scriptSequence).Count -ne 1) { throw 'AI scripts must appear once, in dependency order, immediately before main.js.' }
+    $html = [regex]::Replace($html, $scriptSequence, '')
+    $generated['Z Note.html'] = $utf8.GetBytes($html)
+    $parts = foreach ($relative in ($aiSources + @('app/js/main.js'))) {
+        "/* Portable bundle: $relative */`n" + [IO.File]::ReadAllText((Join-Path $projectRoot $relative)) + "`n;`n"
+    }
+    $generated['app/js/main.js'] = $utf8.GetBytes(($parts -join "`n"))
+}
+
+# Verify the packaged HTML refers only to assets that will be in this ZIP.
 $assetPattern = '(?:src|href)\s*=\s*["'']([^"'']+)["'']'
 $assetCount = 0
 foreach ($match in [regex]::Matches($html, $assetPattern, [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
@@ -113,7 +150,7 @@ try {
                 $entry = $archive.CreateEntry('Z Note/' + $relative, [IO.Compression.CompressionLevel]::Optimal)
                 $entry.LastWriteTime = $fixedTime
                 $entry.ExternalAttributes = 0
-                $sourceStream = [IO.File]::OpenRead($sourcePaths[$relative])
+                $sourceStream = if ($generated.ContainsKey($relative)) { [IO.MemoryStream]::new([byte[]]$generated[$relative], $false) } else { [IO.File]::OpenRead($sourcePaths[$relative]) }
                 try {
                     $entryStream = $entry.Open()
                     try { $sourceStream.CopyTo($entryStream) } finally { $entryStream.Dispose() }
@@ -143,6 +180,9 @@ $result = Get-Item -LiteralPath $outputPath
 [pscustomobject]@{
     Version = $version
     Format = if ($LegacyUpdater) { 'legacy-updater' } elseif ($UpdateAsset) { 'full-updater' } else { 'full-portable' }
+    Preview = [bool]$Preview
+    CodexInstaller = [bool]$WithCodex
+    AiModulesBundled = $aiSourceCount -gt 0
     Archive = $result.FullName
     Files = $files.Count
     HtmlAssetsVerified = $assetCount
