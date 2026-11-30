@@ -1,0 +1,32 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "z-note-mcp",
+  "version": "0.1.0",
+  "description": "Search selected Z Note notebooks and update permitted to-do lists from an AI chat.",
+  "author": { "name": "Z Note" },
+  "homepage": "https://zwe-e-e.github.io/z-note/",
+  "repository": "https://github.com/Zwe-e-e/z-note",
+  "license": "MIT",
+  "keywords": ["notes", "tasks", "work log", "local"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Z Note",
+        "shortDescription": "Notes and completed work",
+        "longDescription": "Connect to your open Z Note app on this PC. Search the notebooks you select, edit permitted task lists, and record completed work when you ask in chat. Nothing is logged automatically.",
+        "developerName": "Z Note",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://zwe-e-e.github.io/z-note/",
+        "brandColor": "#2E4A8C",
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png",
+        "defaultPrompt": [
+          "Search my Z Note notebooks.",
+          "Update a task in Z Note. Ask me which notebook and to-do list to use.",
+          "Record the work we completed in Z Note as done tasks. Ask which notebook and list to use."
+        ]
+      }
+    }
+  }
+}

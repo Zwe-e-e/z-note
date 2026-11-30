@@ -1,0 +1,20 @@
+{
+  "name": "z-note-local",
+  "interface": {
+    "displayName": "Z Note Local"
+  },
+  "plugins": [
+    {
+      "category": "Productivity",
+      "source": {
+        "source": "local",
+        "path": "./plugins/z-note-mcp"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "name": "z-note-mcp"
+    }
+  ]
+}

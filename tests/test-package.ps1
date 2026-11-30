@@ -1,6 +1,6 @@
 # Read-only checks of the full portable ZIP and the canonical updater ZIP.
 # v2.6.3+ includes the launcher in both; old migration releases used 37 files.
-param([string]$NativeHostPath)
+param([string]$NativeHostPath, [switch]$Preview, [switch]$WithCodex)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -8,6 +8,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $projectRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $version = [IO.File]::ReadAllText((Join-Path $projectRoot 'VERSION.txt')).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION.txt.' }
+$outputDirectory = Join-Path $projectRoot $(if ($Preview) { '.public-release/codex-preview' } else { 'downloads' })
 
 [string[]]$legacyFiles = @(
     'VERSION.txt', 'CHANGELOG.md', 'Z Note.html', 'Open Z Note.cmd', 'START HERE.txt',
@@ -18,6 +19,42 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION.txt.' }
     'app/js/templates.js', 'app/js/todo.js', 'app/js/ui.js', 'app/js/updates.js', 'app/js/update-native.js', 'app/js/util.js',
     'app/js/version.js', 'app/native/ZNoteHost.exe'
 )
+
+[string[]]$codexFiles = @(
+    'Install Z Note for Codex.cmd', 'app/codex/install.ps1',
+    'app/codex/.agents/plugins/marketplace.json',
+    'app/codex/plugins/z-note-mcp/plugin.json', 'app/codex/plugins/z-note-mcp/mcp.json',
+    'app/codex/plugins/z-note-mcp/README.md', 'app/codex/plugins/z-note-mcp/LICENSE',
+    'app/codex/plugins/z-note-mcp/assets/icon.png', 'app/codex/plugins/z-note-mcp/skills/z-note/SKILL.md',
+    'app/codex/plugins/z-note-mcp/dist/server.mjs', 'app/codex/plugins/z-note-mcp/dist/THIRD_PARTY_NOTICES.txt'
+)
+
+# Verify generated package contents independently of the packager's ZIP loop.
+# Preview builds must derive version.js without changing the checked-in file.
+$utf8 = [Text.UTF8Encoding]::new($false)
+$generated = @{
+    'app/js/version.js' = $utf8.GetBytes("/* Generated from VERSION.txt by scripts/package-portable.ps1. */`nwindow.ZN.version = '$version';`n")
+}
+$aiFiles = @('app/js/ai-commands.js', 'app/js/ai.js')
+$aiCount = @($aiFiles | Where-Object { [IO.File]::Exists((Join-Path $projectRoot $_)) }).Count
+if ($aiCount -gt 0 -and $aiCount -ne 2) { throw 'Incomplete AI source modules.' }
+if ($aiCount -eq 2) {
+    $html = [IO.File]::ReadAllText((Join-Path $projectRoot 'Z Note.html'))
+    foreach ($relative in $aiFiles) {
+        $tag = '<script\s+src=["'']' + [regex]::Escape($relative) + '["'']\s*></script>\s*'
+        if ([regex]::Matches($html, $tag).Count -ne 1) { throw "Expected one source script tag: $relative" }
+        $html = [regex]::Replace($html, $tag, '')
+    }
+    $generated['Z Note.html'] = $utf8.GetBytes($html)
+    $bundle = [Text.StringBuilder]::new()
+    foreach ($relative in ($aiFiles + @('app/js/main.js'))) {
+        if ($bundle.Length -gt 0) { [void]$bundle.Append("`n") }
+        [void]$bundle.Append("/* Portable bundle: $relative */`n")
+        [void]$bundle.Append([IO.File]::ReadAllText((Join-Path $projectRoot $relative)))
+        [void]$bundle.Append("`n;`n")
+    }
+    $generated['app/js/main.js'] = $utf8.GetBytes($bundle.ToString())
+}
 
 function StreamHash([IO.Stream]$stream) {
     $algorithm = [Security.Cryptography.SHA256]::Create()
@@ -40,7 +77,7 @@ function CheckArchive([string]$archivePath, [string[]]$expectedFiles, [bool]$has
             $relative = $entry.FullName.Substring(7)
             $sourcePath = Join-Path $projectRoot $relative
             if ($relative -eq 'app/native/ZNoteHost.exe' -and $NativeHostPath) { $sourcePath = [IO.Path]::GetFullPath($NativeHostPath) }
-            $sourceStream = [IO.File]::OpenRead($sourcePath)
+            $sourceStream = if ($generated.ContainsKey($relative)) { [IO.MemoryStream]::new([byte[]]$generated[$relative], $false) } else { [IO.File]::OpenRead($sourcePath) }
             $archiveStream = $entry.Open()
             try {
                 if ($entry.Length -ne $sourceStream.Length -or (StreamHash $archiveStream) -ne (StreamHash $sourceStream)) {
@@ -60,12 +97,31 @@ function CheckArchive([string]$archivePath, [string[]]$expectedFiles, [bool]$has
     } finally { $archive.Dispose() }
 }
 
-CheckArchive (Join-Path $projectRoot 'downloads/Z-Note-Portable.zip') ($legacyFiles + @('Z Note.exe')) $true
+$fullFiles = $legacyFiles + @('Z Note.exe')
+if ($WithCodex) { $fullFiles += $codexFiles }
+$fullPath = Join-Path $outputDirectory 'Z-Note-Portable.zip'
+$updatePath = Join-Path $outputDirectory ('Z-Note-v' + $version + '-Portable.zip')
+CheckArchive $fullPath $fullFiles $true
 $includesUpdatedLauncher = [version]$version -ge [version]'2.6.3'
 $updaterFiles = if ($includesUpdatedLauncher) { $legacyFiles + @('Z Note.exe') } else { $legacyFiles }
-CheckArchive (Join-Path $projectRoot ('downloads/Z-Note-v' + $version + '-Portable.zip')) $updaterFiles $includesUpdatedLauncher
+CheckArchive $updatePath $updaterFiles $includesUpdatedLauncher
 if ($includesUpdatedLauncher) {
-    $fullHash = (Get-FileHash -LiteralPath (Join-Path $projectRoot 'downloads/Z-Note-Portable.zip') -Algorithm SHA256).Hash
-    $updateHash = (Get-FileHash -LiteralPath (Join-Path $projectRoot ('downloads/Z-Note-v' + $version + '-Portable.zip')) -Algorithm SHA256).Hash
-    if ($fullHash -ne $updateHash) { throw 'The full download and updater ZIP must contain identical application bytes.' }
+    if ($WithCodex) {
+        # Only optional installer payload differs. Every runtime byte remains
+        # identical, and old installed native helpers see their exact 38 files.
+        $fullArchive = [IO.Compression.ZipFile]::OpenRead($fullPath)
+        $updateArchive = [IO.Compression.ZipFile]::OpenRead($updatePath)
+        try {
+            foreach ($relative in $updaterFiles) {
+                $fullStream = $fullArchive.GetEntry('Z Note/' + $relative).Open()
+                $updateStream = $updateArchive.GetEntry('Z Note/' + $relative).Open()
+                try { if ((StreamHash $fullStream) -ne (StreamHash $updateStream)) { throw "Full and updater runtime differ: $relative" } }
+                finally { $fullStream.Dispose(); $updateStream.Dispose() }
+            }
+        } finally { $fullArchive.Dispose(); $updateArchive.Dispose() }
+    } else {
+        $fullHash = (Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash
+        $updateHash = (Get-FileHash -LiteralPath $updatePath -Algorithm SHA256).Hash
+        if ($fullHash -ne $updateHash) { throw 'The full download and updater ZIP must contain identical application bytes.' }
+    }
 }

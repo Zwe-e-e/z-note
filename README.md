@@ -1,8 +1,10 @@
 # Z Note
 
-**Current release: [v2.6.3](https://github.com/Zwe-e-e/z-note/releases/tag/v2.6.3)** · Released 26 November 2026 · [Release history](CHANGELOG.md)
+**Current release: [v2.7.0](https://github.com/Zwe-e-e/z-note/releases/tag/v2.7.0)** · Released 30 November 2026 · [Release history](CHANGELOG.md)
 
-**New in v2.6.3:** The Windows icon launcher locates the app beside the actual running **Z Note.exe**, shows the full paths when opening fails, and distinguishes missing files from access errors. If only the Windows helper is missing, it explains the unavailable native features and opens the same page in browser mode. Both the full portable download and automatic update include this updated launcher. Notes, browser storage and this PC's source-folder settings are unchanged.
+**New in v2.7.0:** Connect Codex to selected notebooks and task lists through the optional local MCP plugin. Search notes, update tasks, and record completed work as checked, struck-through tasks when you ask in chat. You choose the access, and the workflow asks for a destination when you have not named one. The full portable download includes **Install Z Note for Codex.cmd**; normal note-taking needs no AI setup. [Setup guide](integrations/z-note-mcp/README.md)
+
+**Included since v2.6.3:** The Windows icon launcher locates the app beside the actual running **Z Note.exe**, shows the full paths when opening fails, and distinguishes missing files from access errors. If only the Windows helper is missing, it explains the unavailable native features and opens the same page in browser mode. Both the full portable download and automatic update include this updated launcher. Notes, browser storage and this PC's source-folder settings are unchanged.
 
 **Included since v2.6.2:** Return to notes after an update is confirmed unchanged or successfully rolled back; clearer handling of read-only application files; stricter recovery checks; a **Locate notebook on this PC…** button for different OneDrive locations; and finer Ctrl/Command + wheel board zoom, about 5% per mouse-wheel step instead of 18%.
 
@@ -18,22 +20,23 @@ Your installed version appears at the bottom of the app sidebar and in the **Sty
 
 A portable notebook you download to your PC and open in your own browser. Notes, tasks, boards, screen snips, themes, local folder saving and Keep Awake are included.
 
-**[Download page](https://zwe-e-e.github.io/z-note/)** · **[Download Z Note v2.6.3 Portable ZIP](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.6.3-With-Icon.zip)**
+**[Download page](https://zwe-e-e.github.io/z-note/)** · **[Download Z Note v2.7.0 Portable ZIP](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.7.0-With-Icon.zip)**
 
 ## Download and start
 
-1. Download **Z-Note-v2.6.3-With-Icon.zip** and choose **Extract All**. Do not run the app from inside the ZIP.
+1. Download **Z-Note-v2.7.0-With-Icon.zip** and choose **Extract All**. Do not run the app from inside the ZIP.
 2. Save the extracted **Z Note** folder wherever you want on your PC.
 3. On Windows, double-click **Z Note.exe** (the blue Z icon). It opens your own Chrome or Edge browser in a dedicated window and enables background Keep Awake and automatic app updates. **Open Z Note.cmd** remains an alternative. You can also open **Z Note.html** directly, with visible-window Keep Awake and manual app updates.
 4. In the first-run dialog, click **Choose source folder** and select that extracted **Z Note** folder. Allow the browser to save files. The app creates a **Z Note notebook** subfolder for your pages and pictures. To reconnect notes from another PC, use **Open existing notebook…** and select **Z Note notebook** itself or its parent folder.
 
-No installer, account or development tools are needed. The extracted app works offline. Keep the `app` folder beside `Z Note.html`. The Windows launcher uses the .NET Framework included with Windows 10/11.
+Normal note-taking needs no installer, account or development tools. The extracted app works offline. Keep the `app` folder beside `Z Note.html`. The Windows launcher uses the .NET Framework included with Windows 10/11. Optional Codex setup requires Codex for Windows and standalone Node.js 22 or later.
 
 ```text
 Z Note/
   Z Note.exe           ← blue Z icon: start here on Windows
   Open Z Note.cmd      ← alternative Windows launcher
   Z Note.html          ← direct browser entry (visible-window Keep Awake)
+  Install Z Note for Codex.cmd  ← optional AI setup
   START HERE.txt
   app/
   Z Note notebook/     ← created after you choose your source folder
@@ -96,11 +99,11 @@ Click **Check for updates** in the sidebar, or open **Style & data → Updates**
 3. Copy the application files from its **Z Note** folder into your original **Z Note** app folder, replacing matching program files. Keep **Z Note notebook** and all backups. Do not delete the original folder.
 4. Reopen through your existing shortcut or **Open Z Note.cmd**, using the same location and browser profile. Check that your notes and source-folder settings are present.
 
-This migration ZIP keeps the existing launcher. For a new installation with the blue **Z Note.exe** icon and current features, use the full [v2.6.3 portable download](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.6.3-With-Icon.zip). Use the [new download page](https://zwe-e-e.github.io/z-note/); the old GitHub Pages address does not redirect.
+This migration ZIP keeps the existing launcher. For a new installation with the blue **Z Note.exe** icon and current features, use the full [v2.7.0 portable download](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.7.0-With-Icon.zip). Use the [new download page](https://zwe-e-e.github.io/z-note/); the old GitHub Pages address does not redirect.
 
 **From v2.5.0 onward**, open **Z Note.exe** or **Open Z Note.cmd** on Windows and use **Check for updates → Install update automatically** for later releases from the new repository. Close other Z Note windows and keep this window open while it works. Z Note saves a recovery backup, shows its path, verifies the download, updates application files in place, and reloads. Your notes, pictures, source-folder connection and display settings stay in place.
 
-The **v2.6.3 automatic update also replaces Z Note.exe with the updated icon launcher**. It uses the same complete application files as the full portable download. If you open the HTML directly, save a backup and use the manual copy steps above with the full v2.6.3 ZIP, keeping the original app location, notebook and backups.
+The **v2.7.0 automatic update includes the icon launcher and AI connection panel**. Its 38 core application files match the full portable download. The optional Codex installer and plugin are included only in the full 49-file portable ZIP. If you open the HTML directly, save a backup and use the manual copy steps above with the full v2.7.0 ZIP, keeping the original app location, notebook and backups.
 
 Automatic installation requires working browser storage and the Windows launcher. If the result cannot be confirmed, follow the instruction to close and reopen the launcher so recovery can finish. Keep the recovery backup until you have checked your notebook. The manual copy steps above also remain available when opening the HTML directly or when the launcher cannot connect.
 
@@ -127,6 +130,16 @@ Opening the HTML directly or using the hosted app provides browser-only mode: **
 The launcher starts `app/native/ZNoteHost.exe`, a small helper whose source is in this repository. It opens the same local HTML file and talks only to that window over an authenticated connection on your own PC. It does not change power settings or move the mouse. If the helper disconnects, the button switches off; reopen using the launcher. The helper exits shortly after its Z Note windows close.
 
 The app includes no analytics and does not upload notebook contents to GitHub. A manual update check retrieves public release information from GitHub; it does not send your notes, pictures, or source-folder path. GitHub Pages hosts the download page and the public application files.
+
+## AI connection
+
+Open **Style & data → AI connection** to connect the optional Z Note MCP plugin. It can search notebooks you select, update permitted task lists, and record completed work as checked, struck-through tasks when you ask in an AI chat. If you have not named a destination, the bundled workflow asks which notebook and to-do list to use. It does not automatically log other chats or import past work.
+
+Keep the downloaded Z Note app open and explicitly connect it on each launch. You choose read access by notebook and edit access by to-do list. Task changes pass through Z Note's saving system, with revision checks, duplicate protection, and an undo action. Local saves still need the usual folder/OneDrive sync before switching PCs. Connection credentials and access choices stay on this PC, outside notebook sync and backups.
+
+See the [AI connection setup guide](integrations/z-note-mcp/README.md). The local plugin requires Codex for Windows and standalone Node.js 22 or later. Downloading Z Note does not install the plugin or connect any notebooks. ChatGPT web needs a separately configured authenticated MCP connection or Secure MCP Tunnel and the applicable account/workspace permissions; the local Codex installer does not connect the ChatGPT website.
+
+The v2.7.0 full portable package includes **Install Z Note for Codex.cmd**. It checks prerequisites, asks before installing, and copies the plugin to this Windows user's Local AppData folder. Users who receive automatic app updates can extract the full ZIP separately to run this optional installer, then continue opening their updated Z Note app from its usual location. Setup does not select or connect any notebook for them.
 
 ## License and support
 
@@ -166,14 +179,29 @@ powershell -NoProfile -File tests/test-launcher.ps1
 powershell -NoProfile -File tests/test-native.ps1
 powershell -NoProfile -File tests/test-native-update.ps1
 node --test tests/native-awake.test.cjs
-powershell -NoProfile -File scripts/package-portable.ps1
+powershell -NoProfile -File scripts/prepare-codex-portable.ps1
+powershell -NoProfile -File scripts/package-portable.ps1 -WithCodex
 powershell -NoProfile -File scripts/package-portable.ps1 -UpdateAsset
-powershell -NoProfile -File tests/test-package.ps1
+powershell -NoProfile -File tests/test-package.ps1 -WithCodex
+powershell -NoProfile -File tests/test-package-compatibility.ps1
 ```
 
-The packaging script includes only the app, launcher and quick guide, and verifies the archive contents. Personal notebooks, exported backups and credentials must never be published. `.gitignore` excludes standard notebook and backup paths; only the curated portable ZIP is allowed.
+The packaging script uses explicit allowlists for the app, launcher, quick guide, and optional Codex setup, and verifies the archive contents. Personal notebooks, exported backups and credentials must never be published. `.gitignore` excludes standard notebook and backup paths; only the curated portable ZIP is allowed.
 
-For v2.6.3, build the full 38-file `downloads/Z-Note-Portable.zip`, then publish an identical versioned copy as `downloads/Z-Note-v2.6.3-With-Icon.zip` for the download page. `-UpdateAsset` builds the same 38-file package as `downloads/Z-Note-v2.6.3-Portable.zip` for automatic updates. Verify that all three archives have identical bytes and attach both versioned ZIPs and their `SHA256SUMS` file to the GitHub release. Existing v2.5.0 and later helpers accept the launcher file, so automatic installation updates it too. Retain `-LegacyUpdater` only for explicitly required older-format packaging, and keep the earlier v2.5.0 migration asset available for installed v2.4.2 and older clients, which cannot automatically follow the repository-owner change.
+To prepare a local preview with the optional Codex installer, without changing released downloads or the app version:
+
+```powershell
+powershell -NoProfile -File scripts/prepare-codex-portable.ps1
+powershell -NoProfile -File tests/test-codex-installer.ps1
+powershell -NoProfile -File scripts/package-portable.ps1 -Preview -WithCodex
+powershell -NoProfile -File scripts/package-portable.ps1 -Preview -UpdateAsset
+powershell -NoProfile -File tests/test-package.ps1 -Preview -WithCodex
+powershell -NoProfile -File tests/test-package-compatibility.ps1 -Preview
+```
+
+Preview ZIPs are written to `.public-release/codex-preview` and are not public releases. The full package has 49 files, including the installer and nine explicitly allowed marketplace files. The automatic-update ZIP keeps the existing 38-file format for older Windows helpers. Both contain identical core application files; the browser AI modules are bundled into the existing `app/js/main.js` path. Do not substitute the expanded full ZIP for the automatic-update asset. The compatibility check uses the actual helper from the published v2.6.3 ZIP and does not install an update. Installer tests use isolated mock programs and do not change the current Codex profile.
+
+For v2.7.0, build the 49-file full portable ZIP with `-WithCodex`, then publish an identical versioned copy as `downloads/Z-Note-v2.7.0-With-Icon.zip` for the download page. `-UpdateAsset` builds the separate 38-file `downloads/Z-Note-v2.7.0-Portable.zip` for automatic updates. Verify identical core application bytes across these two packages and attach both versioned ZIPs and their `SHA256SUMS` file to the GitHub release. The full ZIP has additional installer files and therefore a different archive hash. Existing v2.5.0 and later helpers accept the 38-file updater package, including the launcher. Retain `-LegacyUpdater` only for explicitly required older-format packaging, and keep the earlier v2.5.0 migration asset available for installed v2.4.2 and older clients, which cannot automatically follow the repository-owner change.
 
 GitHub Pages publishes the `main` branch, repository root. Rebuild the ZIP whenever application files change so the download matches the source.
 

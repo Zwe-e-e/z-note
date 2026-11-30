@@ -1,6 +1,6 @@
 # Third-party components and credits
 
-Z Note is released under the [MIT License](LICENSE). This inventory records components identified in the application, build scripts and tests reviewed on 23 November 2026. Third-party components retain their own terms; the project license does not relicense them. This review does not establish the original provenance of every code snippet or asset.
+Z Note is released under the [MIT License](LICENSE). This inventory records components identified in the application, build scripts and tests reviewed on 23 November 2026, with the optional local MCP integration added on 27 November 2026. Third-party components retain their own terms; the project license does not relicense them. This review does not establish the original provenance of every code snippet or asset.
 
 ## Included algorithm: Mulberry32
 
@@ -10,6 +10,27 @@ The seeded random generator in `app/js/board.js` uses Mulberry32 to give board s
 - JavaScript reference: [Bryc's Mulberry32 implementation](https://github.com/bryc/code/blob/master/jshash/PRNGs.md#mulberry32), whose document declares its implementations public domain.
 
 These references permit free use, including commercial use. The credit records the algorithm and reference implementations without asserting which source was used during the original development. The portable package also carries this credit in `START HERE.txt`.
+
+## Optional local MCP integration (v2.7.0)
+
+The `integrations/z-note-mcp` plugin is included with the v2.7.0 full portable package. Its Z Note-specific code is MIT licensed.
+
+The full portable ZIP includes the plugin under `app/codex/plugins/z-note-mcp`, together with its `LICENSE` and `dist/THIRD_PARTY_NOTICES.txt`. The automatic app-update ZIP omits this optional installer payload. Node.js itself is a separately installed prerequisite and is not included in either ZIP.
+
+The generated `dist/server.mjs` bundle currently includes these dependencies:
+
+| Component | Bundled version | License |
+| --- | --- | --- |
+| `@modelcontextprotocol/core` | 2.4.0 | Apache-2.0, with retained MIT contributions described in its license |
+| `@modelcontextprotocol/server` | 2.4.0 | Apache-2.0, with retained MIT contributions described in its license |
+| `@modelcontextprotocol/node` | 2.1.2 | Apache-2.0, with retained MIT contributions described in its license |
+| `@hono/node-server` | 2.1.11 | MIT |
+| `hono` | 4.13.22 | MIT |
+| `zod` | 4.6.7 | MIT |
+
+These permissive licenses allow free use and redistribution with their applicable conditions; no paid library license was identified in this bundle. Z Note's own code can remain under MIT, while the bundled components keep their original licenses. Retain the complete generated [dependency licenses and notices](integrations/z-note-mcp/dist/THIRD_PARTY_NOTICES.txt) with the bundle. The MCP license also describes CC-BY-4.0 documentation; the runtime build bundles executable code, not that documentation. [Apache-2.0 terms](https://www.apache.org/licenses/LICENSE-2.0), [MIT terms](https://opensource.org/license/mit).
+
+The build script extracts licenses and notices from the packages actually included by the bundler and keeps source legal comments. Rebuild the notices whenever dependencies change. `scripts/prepare-ai-plugin.ps1` stages the bundle, these notices, and Z Note's MIT license together. Node.js is supplied by the user; `esbuild` and the MCP client used by tests are development dependencies and are not distributed inside the runtime bundle. ChatGPT, Codex, and any tunnel or hosting service have separate account terms; this code license does not grant access to those services.
 
 ## Development tools, not included in the portable package
 
