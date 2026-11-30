@@ -1,0 +1,4 @@
+node_modules/
+.pnpm-store/
+.test-state/
+*.log
