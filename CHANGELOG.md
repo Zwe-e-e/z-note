@@ -1,5 +1,16 @@
 # Z Note release history
 
+## v2.7.0 — 2026-11-30
+
+- Add an optional **AI connection** panel and local MCP integration for searching selected notebooks, reading notes, and creating or updating tasks in permitted lists. Access starts only after the user explicitly connects Z Note and chooses permissions on that PC.
+- Record completed work as checked, struck-through tasks when requested in chat. Ask for the destination notebook and to-do list when unspecified; do not automatically monitor other chats or import past work.
+- Protect AI edits with revision checks, duplicate-operation protection, and an undo action for the last AI change when no conflicting edit has occurred. Keep notebook sync and backups on the existing workflow.
+- Add an optional **Install Z Note for Codex.cmd** setup option to the full portable package, with prerequisite checks, installation confirmation, and a stable per-user plugin location.
+- Add download-page and quick-start instructions for pairing Codex with selected notebooks and task lists. Completed work is recorded only when requested in chat; the AI asks for a destination when one is not specified.
+- Keep automatic app updates compatible with existing Windows helpers. The optional plugin installer is supplied in the full portable download; notebook data and source-folder settings are preserved.
+
+The optional installer requires Codex for Windows and a separate Node.js 22 or later installation. Normal note-taking needs no AI setup. ChatGPT web requires its own authenticated connection; installing the local Codex plugin does not connect the ChatGPT website.
+
 ## v2.6.3 — 2026-11-26
 
 - Resolve the portable app beside the actual running **Z Note.exe**, independently of a shortcut's working directory.

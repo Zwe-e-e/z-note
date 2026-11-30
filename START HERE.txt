@@ -1,7 +1,49 @@
 Z NOTE - PORTABLE BROWSER APP
-Version 2.6.3 - released 26 November 2026
+Version 2.7.0 - released 30 November 2026
 Check your installed version at the bottom of the sidebar or in Style & data.
 Use "Check for updates" in the sidebar or Style & data > Updates.
+
+NEW IN 2.7.0 - OPTIONAL CODEX SETUP
+Search selected notebooks, update permitted tasks, and record completed work
+when you ask in a Codex chat. The full portable ZIP includes the installer.
+Normal note-taking needs no Codex installation or AI account.
+
+Already using automatic updates? The automatic update package contains only
+the core app. Download the full v2.7.0 portable ZIP to get
+the optional Codex installer. You can extract it into a separate folder just
+to run the installer. Continue opening your updated Z Note app from its
+usual location to keep using your notes and source-folder settings.
+
+1. Extract the complete new Z Note ZIP. Keep its app folder beside Z Note.exe.
+2. Install and sign in to Codex first:
+   https://developers.openai.com/codex/app/
+   Also install standalone Node.js 22 or later from its official download page:
+   https://nodejs.org/en/download
+   Setup checks that compatible Codex and Node.js installations are available.
+3. Double-click Install Z Note for Codex.cmd in the extracted Z Note folder.
+   Review the details and confirm the optional installation. Administrator
+   access is not needed. The plugin is installed for this Windows user in
+   Local AppData; existing notes, source-folder settings and other plugins stay.
+4. Open a new Codex chat and select the Z Note plugin. If it is not shown,
+   restart Codex. Ask: "Give me my Z Note connection code."
+5. In Z Note, open AI connection and paste that code. Select the notebooks AI
+   may read and the to-do lists it may edit. Click Connect / apply access.
+   Keep Z Note open while using the connection.
+
+Try: "Record the work we completed in Z Note. Ask me which notebook and
+to-do list to use." Finished work is added as checked, struck-through tasks.
+Nothing is logged automatically. If you do not name a destination, the AI
+asks which notebook and list to use. It can use only lists you allowed.
+
+Access selections and connection codes stay on this PC and are not included
+in notebook sync or backups. Use Disconnect to stop access. Undo last AI task
+change is available when newer changes do not conflict with that undo.
+Use the normal Sync workflow before changing PCs; a local save does not mean
+OneDrive has finished syncing another computer.
+
+The Codex installer does not connect ChatGPT web. The ChatGPT website needs
+a separate authenticated server or Secure MCP Tunnel and account setup:
+https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
 
 NEW IN 2.6.3
 The icon launcher locates the app beside the actual running Z Note.exe.
@@ -216,10 +258,11 @@ Z Note windows and keep this window open while it works. Z Note saves a recovery
 backup, shows its path, verifies the download and updates the application files
 in place. Notes, pictures, source-folder settings and display settings are kept.
 
-The v2.6.3 automatic update also installs the updated Z Note.exe icon launcher.
-It contains the same complete application files as the full portable download.
+The v2.7.0 automatic update includes the icon launcher and AI connection panel.
+Its 38 core application files match the full portable download. The optional
+Codex installer is included only in the full 49-file portable ZIP.
 For direct HTML use, save a backup and use the manual copy steps above with
-the full v2.6.3 ZIP, keeping the original app location, notebook and backups.
+the full v2.7.0 ZIP, keeping the original app location, notebook and backups.
 
 Keep the recovery backup until you have checked your notes. If the update
 result cannot be confirmed, follow the instruction to close and reopen the
@@ -295,7 +338,10 @@ CC0: https://creativecommons.org/publicdomain/zero/1.0/
 
 Windows, .NET Framework, browsers and system font files are not included in
 this portable package; their own licenses apply to those installed components.
-Node.js and Playwright are development tools and are not included either.
+Node.js is a runtime prerequisite for the optional Codex plugin. Playwright
+is a development tool. Neither is distributed in the portable package.
+The full portable ZIP includes third-party license notices for its Codex
+plugin bundle at app/codex/plugins/z-note-mcp/dist/THIRD_PARTY_NOTICES.txt.
 The PayLah QR is supplied by the project owner. PayLah and DBS names and marks
 belong to their respective owners; their display does not imply endorsement.
 No PayPal or PayLah SDK or payment-processing library is bundled.

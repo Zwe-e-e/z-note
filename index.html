@@ -48,6 +48,15 @@
     .support { margin-top: 32px; padding: 24px; background: var(--paper); border: 1px dashed var(--rule-2); border-radius: 9px; }
     .support h2 { font: 27px var(--font-hand); margin-bottom: 9px; }
     .support p { color: var(--ink-2); font: 14px/1.7 var(--font-sans); margin-bottom: 16px; max-width: 650px; }
+    .codex-setup { margin-top: 36px; padding: 28px; background: var(--paper); border: 1.5px solid var(--rule-2); border-radius: 8px; scroll-margin-top: 24px; }
+    .codex-setup h2 { font: 30px/1.2 var(--font-hand); margin: 0 0 12px; }
+    .codex-setup > p { font: 14px/1.7 var(--font-sans); color: var(--ink-2); margin: 12px 0; }
+    .codex-setup .eyebrow { margin-bottom: 10px; }
+    .codex-setup ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 32px; list-style: none; padding: 0; margin: 24px 0; counter-reset: step; }
+    .codex-setup li { counter-increment: step; }
+    .codex-setup li p { font: 14px/1.7 var(--font-sans); color: var(--ink-2); margin: 0; }
+    .codex-setup code { font: 12px/1.6 var(--font-mono); overflow-wrap: anywhere; }
+    .codex-example { padding: 14px 17px; border-left: 3px solid var(--accent); background: #f4f0e4; }
     @media (max-width: 760px) {
       .wrap { padding: 22px 24px; }
       .hero { grid-template-columns: 1fr; gap: 38px; margin: 40px 0; }
@@ -56,6 +65,8 @@
       .steps ol { grid-template-columns: 1fr; gap: 24px; }
       .download { padding: 15px 18px; }
       .file-hint { font-size: 13px; }
+      .codex-setup { padding: 22px 18px; }
+      .codex-setup ol { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -71,18 +82,20 @@
           <p class="eyebrow">A portable notebook for your PC</p>
           <h1 id="download-title">Your notes,<br><span>at home on your PC.</span></h1>
           <p class="lead">Download the Z Note folder, save it on your computer, and open it in your own browser. Ready whenever an idea arrives.</p>
-          <a class="download" href="downloads/Z-Note-v2.6.3-With-Icon.zip" download="Z-Note-v2.6.3-With-Icon.zip">
+          <a class="download" href="downloads/Z-Note-v2.7.0-With-Icon.zip" download="Z-Note-v2.7.0-With-Icon.zip">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg>
-            Download Z Note v2.6.3 · ZIP
+            Download Z Note v2.7.0 · ZIP
           </a>
           <p class="download-note">No installation or account needed. Works offline after extraction.<br>Windows launcher includes automatic updates and Keep Awake when minimized.</p>
-          <p class="features"><strong>New in v2.6.3:</strong> Updated Z-icon launcher · Finds the app beside your Z icon · Clear missing-file and access errors · Browser fallback when the Windows helper is missing<br>Released 26 November 2026 · <a href="https://github.com/Zwe-e-e/z-note/releases/tag/v2.6.3">Read the release notes</a></p>
+          <p class="download-note"><a href="#codex">Install Z Note for Codex — optional setup guide</a></p>
+          <p class="features"><strong>New in v2.7.0:</strong> Optional Codex installer · Search selected notebooks · Update permitted task lists · Record completed work when you ask<br>Released 30 November 2026 · <a href="https://github.com/Zwe-e-e/z-note/releases/tag/v2.7.0">Read the release notes</a></p>
         </div>
         <aside class="folder-card" aria-label="Contents of the portable Z Note folder">
           <div class="folder-head"><small>Inside your download</small><h2>Z Note /</h2></div>
           <ul class="files">
             <li><span class="file-mark" aria-hidden="true">↗</span><strong>Z Note.exe</strong><span class="file-hint">← blue Z icon: start here</span></li>
             <li><span class="file-mark" aria-hidden="true">▤</span><span>Z Note.html</span><span class="file-hint">direct browser option</span></li>
+            <li><span class="file-mark" aria-hidden="true">+</span><span>Install Z Note for Codex.cmd</span><span class="file-hint">optional AI connection</span></li>
             <li><span class="file-mark" aria-hidden="true">▱</span><span>app /</span><span class="file-hint">keep this folder beside it</span></li>
             <li><span class="file-mark" aria-hidden="true">≡</span><span>START HERE.txt</span><span class="file-hint">a quick guide</span></li>
           </ul>
@@ -96,11 +109,27 @@
           <li><h3 class="step-title">Choose your source folder</h3><p>Choose a folder to create your notebook. Already have notes? Use <strong>Open existing notebook</strong> and select <strong>Z Note notebook</strong> itself or its parent folder.</p></li>
         </ol>
         <p class="storage-note"><strong>Your notebook stays with you.</strong> Each person creates their own notes on their own PC. Folder access needs your browser’s permission. If you choose browser storage instead, download backups regularly from <strong>Style &amp; data → Sync &amp; backup</strong>.</p>
-        <p class="storage-note"><strong>If the Z icon cannot open:</strong> try <strong>Open Z Note.cmd</strong> in the same extracted app folder and keep the exact error and full paths. Both the v2.6.3 full download and automatic update include the updated launcher. If the Windows helper is missing, the launcher explains that browser mode has no background Keep Awake or automatic installation. Your notebook and this PC's folder settings stay in place.</p>
+        <p class="storage-note"><strong>If the Z icon cannot open:</strong> try <strong>Open Z Note.cmd</strong> in the same extracted app folder and keep the exact error and full paths. Both the full download and automatic update include the icon launcher. If the Windows helper is missing, the launcher explains that browser mode has no background Keep Awake or automatic installation. Your notebook and this PC's folder settings stay in place.</p>
         <p class="storage-note"><strong>Use your notebook on another PC.</strong> Connect each PC to the same OneDrive or shared notebook folder using <strong>Open existing notebook</strong>. The local path can differ; use <strong>Locate notebook on this PC…</strong> in the permission banner to select it again. Press <strong>Sync now</strong> before switching, wait for the folder service to finish, then sync on the other PC. A copied folder alone does not carry later changes.</p>
         <p class="storage-note"><strong>Using Budget &amp; expenses?</strong> Use <strong>v2.6.1 or later on each PC</strong> for weekly, monthly, yearly and project expense periods and saved-category suggestions. Budget pages and receipts require <strong>v2.6.0 or later</strong> for sync and backup restore; older versions cannot read them. Keep a backup when upgrading.</p>
         <p class="storage-note"><strong>Already stuck in an older update dialog?</strong> After an error appears, close the window with the Windows title-bar X or <strong>Alt+F4</strong>, then reopen the same <strong>Z Note.exe</strong> once for recovery. Keep the automatic backup. An already-open older window cannot gain the new recovery buttons until it loads the updated app. <a href="https://github.com/Zwe-e-e/z-note#updating">Read the recovery and update guide</a> before replacing files or opening a new copy.</p>
         <p class="storage-note"><strong>Already using Z Note v2.4.2 or earlier?</strong> The project has moved to a new GitHub address, so one manual update is needed. Back up your notes, close Z Note, and copy the <a href="https://github.com/Zwe-e-e/z-note/releases/download/v2.5.0/Z-Note-v2.5.0-Portable.zip">v2.5.0 update ZIP</a>'s program files into your existing app folder. Keep your notebook folder and backups; do not delete the original folder. From v2.5.0, later updates can install automatically through the Windows launcher. <a href="https://github.com/Zwe-e-e/z-note#updating">Read the update guide</a>.</p>
+      </section>
+      <section class="codex-setup" id="codex" aria-labelledby="codex-title">
+        <p class="eyebrow">Optional · Windows · included in v2.7.0</p>
+        <h2 id="codex-title">Install Z Note for Codex</h2>
+        <p>Search your notes, update tasks, and save finished work from a Codex chat. Normal note-taking needs no AI setup. <strong>The v2.7.0 full portable download includes this optional installer.</strong></p>
+        <p><strong>Already using automatic updates?</strong> The automatic update package contains the core app only. Download the full v2.7.0 portable ZIP above to get the optional Codex installer. You can extract it into a separate folder just to run the installer; continue opening your updated Z Note app from its usual location to keep using your notes and source-folder settings.</p>
+        <p><strong>Before you start:</strong> install and sign in to Codex using the <a href="https://developers.openai.com/codex/app/">official desktop setup guide</a>, and install standalone Node.js 22 or later from the <a href="https://nodejs.org/en/download">official Node.js download</a>. Setup checks that compatible Codex and Node.js installations are available.</p>
+        <ol>
+          <li><h3 class="step-title">Extract the whole folder</h3><p>Use the new portable ZIP that includes <strong>Install Z Note for Codex.cmd</strong>. Choose <strong>Extract All</strong>, keep the whole <strong>Z Note</strong> folder together, and open your notebook normally.</p></li>
+          <li><h3 class="step-title">Run the optional installer</h3><p>Double-click <strong>Install Z Note for Codex.cmd</strong>. Review the setup details and confirm installation. It installs the plugin for your Windows user without administrator access. Your notes and source-folder settings stay in place.</p></li>
+          <li><h3 class="step-title">Open a new Codex chat</h3><p>Select the <strong>Z Note</strong> plugin and ask, <strong>“Give me my Z Note connection code.”</strong> If the plugin is not shown, restart Codex and try a new chat.</p></li>
+          <li><h3 class="step-title">Choose what AI can access</h3><p>In Z Note, open <strong>AI connection</strong>, paste the code, select readable notebooks and editable task lists, then choose <strong>Connect / apply access</strong>. Keep Z Note open while using the connection.</p></li>
+        </ol>
+        <p class="codex-example"><strong>Try it:</strong> “Record the work we completed in Z Note. Ask me which notebook and to-do list to use.” Finished work appears checked and struck through. Nothing is logged automatically.</p>
+        <p><strong>You choose the access on each PC.</strong> Only selected notebooks are shared with your AI service. Connection codes and access selections are not copied with notebook sync. Use <strong>Disconnect</strong> to stop access, or <strong>Undo last AI task change</strong> when available. Use your normal <strong>Sync</strong> workflow before switching PCs.</p>
+        <p><strong>ChatGPT web is a separate connection.</strong> The local Codex installer does not connect the ChatGPT website. That requires an authenticated server or Secure MCP Tunnel and the appropriate account access. See <a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">OpenAI’s ChatGPT connection guide</a>. Codex and other AI services have their own account requirements.</p>
       </section>
       <section class="support" aria-labelledby="support-title">
         <h2 id="support-title">Free to use. Yours to make your own.</h2>

@@ -11,9 +11,16 @@ Z Note backup*.json
 .claude/
 .codex/
 .agents/
+!app/codex/.agents/
+app/codex/.agents/*
+!app/codex/.agents/plugins/
+app/codex/.agents/plugins/*
+!app/codex/.agents/plugins/marketplace.json
 .public-release/
 .private-notebook-*/
 node_modules/
+.pnpm-store/
+.test-state/
 test-results/
 playwright-report/
 .znote-updates/
