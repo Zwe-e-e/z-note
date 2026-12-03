@@ -26,8 +26,11 @@
   width: 34px; height: 34px; flex: none; display: grid; place-items: center;
   font: 400 25px/1 var(--font-hand); color: var(--on-accent); background: var(--accent);
   border-radius: 12px 9px 13px 8px / 9px 13px 8px 12px; transform: rotate(-5deg);
-  -webkit-text-stroke: .7px currentColor; padding-top: 2px;
+  -webkit-text-stroke: .7px currentColor; padding: 2px 0 0; border: 0;
 }
+.brand-mark.custom-logo { background: transparent; transform: none; border-radius: 0; padding: 0; }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
+button.brand-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .brand-name { font: 400 27px/1 var(--font-hand); -webkit-text-stroke: .45px currentColor; margin-top: 4px; }
 .brand .ibtn { margin-left: auto; }
 
@@ -427,6 +430,10 @@ button.prow:hover { background: var(--paper-3); }
 .updates a.btn { text-decoration: none; }
 .set-row { display: grid; grid-template-columns: 124px 1fr; gap: 12px; align-items: center; }
 .set-row > label, .set-row > .set-label { font: 400 17px/1.1 var(--font-hand); color: var(--ink-2); -webkit-text-stroke: .2px currentColor; }
+.sidebar-logo-control { display: grid; gap: 8px; min-width: 0; }
+.sidebar-logo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.sidebar-logo-preview { width: 42px; height: 42px; }
+.sidebar-logo-control [role="status"]:empty { display: none; }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .seg button {
   padding: 6px 12px; min-height: 32px; border: 1.5px solid var(--rule-2); background: var(--paper); color: var(--ink-2);
@@ -525,6 +532,10 @@ html[data-paper="night"] .seg button.on { color: var(--ink); }
 .budget-form-fields { border: 0; padding: 0; margin: 0; display: grid; gap: 15px; min-width: 0; }
 .budget-editor .modal-body { padding-bottom: 22px; }
 .budget-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.budget-booking-toggle { display: flex; align-items: center; gap: 9px; min-height: 36px; cursor: pointer; font: 13px/1.5 var(--font-sans); }
+.budget-booking-toggle input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.budget-booking-fields { display: grid; gap: 8px; margin-top: 9px; }
+.budget-description .budget-booking-dates { color: var(--ink-2); }
 .budget-form textarea { resize: vertical; min-height: 66px; }
 .budget-form-actions { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px dashed var(--rule-2); padding-top: 15px; }
 .budget-help { color: var(--ink-3); font: 12px/1.6 var(--font-sans); }
