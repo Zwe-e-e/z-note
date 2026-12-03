@@ -43,6 +43,76 @@
   }
   const setRow = (label, control) => h('div.set-row', h('span.set-label', label), control);
 
+  // Only locally resized PNGs can be rendered, including after restoring a backup.
+  function logoURL(value) {
+    return typeof value === 'string' && value.length <= 100000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : '';
+  }
+
+  async function readLogo(file) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) && !(!file.type && /\.(png|jpe?g|webp)$/i.test(file.name))) {
+      throw new Error('Choose a PNG, JPG or WebP image.');
+    }
+    if (file.size > 5 * 1024 * 1024) throw new Error('Choose an image smaller than 5 MB.');
+    const url = URL.createObjectURL(file), image = new Image();
+    try {
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('That image could not be opened. Please choose another image.'));
+        image.src = url;
+      });
+      if (!image.naturalWidth || !image.naturalHeight) throw new Error('That image has no visible size.');
+      const scale = Math.min(1, 128 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const result = logoURL(canvas.toDataURL('image/png'));
+      if (!result) throw new Error('That image could not be saved. Please choose a smaller image.');
+      return result;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function logoPicker() {
+    const preview = h('div.brand-mark.sidebar-logo-preview', { 'aria-label': 'Sidebar logo preview' });
+    const status = h('p.set-note', { role: 'status' });
+    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, 'aria-label': 'Choose sidebar logo image' });
+    const choose = h('button.btn.sm', { type: 'button', onclick: () => input.click() }, 'Choose logo…');
+    const reset = h('button.btn.quiet.sm', { type: 'button', onclick: () => {
+      S.setSetting('sidebarLogo', ''); render(); status.textContent = 'Original Z logo restored.';
+    } }, 'Reset to Z');
+    const control = h('div.sidebar-logo-control',
+      h('div.sidebar-logo-actions', preview, choose, reset), input,
+      h('p.set-note', 'PNG, JPG or WebP, up to 5 MB. Saved on this device and included in your backup.'), status);
+    function render() {
+      const src = logoURL(S.settings.sidebarLogo);
+      U.clear(preview).append(src ? h('img', { src, alt: 'Custom sidebar logo', onerror: () => {
+        preview.textContent = 'Z'; preview.classList.remove('custom-logo');
+      } }) : document.createTextNode('Z'));
+      preview.classList.toggle('custom-logo', !!src);
+      reset.disabled = !src;
+    }
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0]; input.value = '';
+      if (!file) return;
+      choose.disabled = reset.disabled = true;
+      status.textContent = 'Preparing your logo…';
+      S.trackDataWork(async () => {
+        try {
+          const src = await readLogo(file);
+          // Closing this pane cancels an unfinished selection.
+          if (!control.isConnected) return;
+          S.setSetting('sidebarLogo', src);
+          status.textContent = 'Logo updated.';
+        } catch (e) { status.textContent = e.message || 'That image could not be saved. Please try another image.'; }
+        finally { choose.disabled = false; render(); }
+      });
+    });
+    render();
+    return control;
+  }
+
   function stylePane() {
     const name = h('input.input', { type: 'text', value: S.settings.name || '', placeholder: 'Your name, for the greeting on Home', maxlength: 40 });
     name.addEventListener('input', () => S.setSetting('name', name.value.trim()));
@@ -54,6 +124,7 @@
     });
     return h('div.settings',
       setRow('Call me', name),
+      setRow('Sidebar logo', logoPicker()),
       setRow('Paper', seg('paper')),
       setRow('Page pattern', seg('pattern')),
       setRow('Ink colour', seg('ink')),
@@ -65,6 +136,30 @@
   }
 
   /* ---------- backup: one file ---------- */
+  function timestamp(value) {
+    if (typeof value !== 'number' && typeof value !== 'string') return 0;
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+  // Metadata-only edits advance mod without changing updated. Missing legacy
+  // revisions must not become "now" and outrank newer notes on this PC.
+  const pageRevision = p => timestamp(p.mod) || timestamp(p.updated) || timestamp(p.created);
+  const imageRevision = im => timestamp(im.mod) || timestamp(im.created);
+  function pictureIds(page) {
+    const c = page.content || {};
+    const items = page.type === 'note' ? c.blocks || [] : page.type === 'board' ? c.items || [] : [];
+    return items.filter(item => item && (item.t === 'image' || item.t === 'img' || item.kind === 'image'))
+      .map(item => String(item.src || ''));
+  }
+  async function validatePhoto(record) {
+    const blob = record && record.blob;
+    if (!blob || !Number.isSafeInteger(blob.size) || blob.size <= 0 || !/^image\//.test(blob.type || '') ||
+        (record.mime && record.mime !== blob.type)) {
+      throw new Error('A photo in this backup is missing or has an invalid file type. Nothing has been restored.');
+    }
+    const size = await U.imageSize(blob);
+    if (!(size.w > 0) || !(size.h > 0)) throw new Error('A photo in this backup could not be read. Nothing has been restored.');
+  }
   async function exportAll() {
     const view = ZN.shell && ZN.shell.view();
     if (view && view.prepareExport) await view.prepareExport();
@@ -86,7 +181,7 @@
     }
     const images = [];
     for (const b of blobs) {
-      images.push({ id: b.id, mime: b.mime, name: b.name, kind: b.kind, w: b.w, h: b.h, created: b.created, data: await U.blobToDataURL(b.blob) });
+      images.push({ id: b.id, mime: b.mime, name: b.name, kind: b.kind, w: b.w, h: b.h, created: b.created, mod: imageRevision(b), data: await U.blobToDataURL(b.blob) });
     }
     return { app: 'znote', version: 1, exported: Date.now(), settings, pages, images };
   }
@@ -94,9 +189,9 @@
   async function download() {
     const data = await exportAll();
     const name = 'Z Note backup ' + U.ymd() + '.json';
-    U.download(new Blob([JSON.stringify(data)], { type: 'application/json' }), name);
+    await U.download(new Blob([JSON.stringify(data)], { type: 'application/json' }), name);
     S.setSetting('backupAt', Date.now());
-    ui.toast('Backup download started: “' + name + '”. Check that the file has finished saving before closing Z Note.', { ms: 8000 });
+    ui.toast((ZN.mobile || ZN.android) ? 'Backup saved: “' + name + '”.' : 'Backup download started: “' + name + '”. Check that the file has finished saving before closing Z Note.', { ms: 8000 });
     return name;
   }
 
@@ -106,7 +201,8 @@
     const out = {
       id: String(p.id), type: p.type, title: String(p.title || ''), icon: String(p.icon || ''), color: String(p.color || ''),
       parentId: p.parentId ? String(p.parentId) : null, order: +p.order || 0,
-      created: +p.created || Date.now(), updated: +p.updated || Date.now(), mod: +p.mod || +p.updated || 0,
+      created: timestamp(p.created) || timestamp(p.updated) || timestamp(p.mod),
+      updated: timestamp(p.updated) || timestamp(p.created), mod: pageRevision(p),
       tags: Array.isArray(p.tags) ? p.tags.map(String) : [], fav: !!p.fav, trashed: +p.trashed || 0,
       content: p.content && typeof p.content === 'object' ? p.content : S.blank(p.type)
     };
@@ -137,14 +233,21 @@
     const puts = pages.filter(p => {
       if (mode === 'replace') return true;
       const e = S.pages.get(p.id);
-      return !e || p.updated > (e.updated || 0);
+      return !e || pageRevision(p) > pageRevision(e);
     });
     const have = new Map((mode === 'replace' ? [] : (S.memoryOnly ? await S.listBlobs() : await db.all('blobs'))).map(b => [b.id, b]));
     const records = [];
+    const validatedPhotos = new Set();
+    const incomingIds = new Set();
     for (const im of images) {
-      if (!im || !im.id || have.has(String(im.id))) continue;
+      if (!im || !im.id) continue;
+      if (incomingIds.has(String(im.id))) throw new Error('This backup contains duplicate photo or receipt IDs. Nothing has been restored.');
+      incomingIds.add(String(im.id));
+      const existing = have.get(String(im.id));
+      if (existing && imageRevision(im) <= imageRevision(existing)) continue;
       let blob = null;
       try { blob = im.blob || (im.data ? U.dataURLToBlob(im.data) : null); } catch (e) { blob = null; }
+      if (!blob) throw new Error('A photo or receipt in this backup could not be read. Nothing has been restored.');
       const attachment = im.kind === 'attachment' || im.mime === 'application/pdf' || (blob && blob.type === 'application/pdf');
       let mime = im.mime || (blob && blob.type);
       if (attachment) {
@@ -152,18 +255,45 @@
         if (mime && mime !== info.mime) throw new Error('A receipt in this backup has an invalid file type. Nothing has been restored.');
         mime = info.mime;
         if (blob.type !== mime) blob = new Blob([blob], { type: mime });
-      } else if (!blob || !/^image\//.test(blob.type || im.mime || '')) continue;
+      }
       const record = {
         id: String(im.id), blob, mime, size: blob.size, w: +im.w || 0, h: +im.h || 0,
         name: String(im.name || ''), kind: attachment ? 'attachment' : im.kind === 'snip' ? 'snip' : 'image',
-        created: +im.created || Date.now(), mod: +im.mod || +im.created || Date.now()
+        created: timestamp(im.created), mod: imageRevision(im)
       };
+      if (!attachment) {
+        await validatePhoto(record);
+        validatedPhotos.add(record.id);
+      }
       records.push(record);
       have.set(String(im.id), record);
     }
-    // Validate receipts before the transaction: an incomplete backup must never
-    // replace the current notebook or leave an expense with a silently lost PDF.
-    for (const page of puts) if (page.type === 'budget') {
+    // Validate before the transaction, including trash and legacy image blocks.
+    // Snips deliberately leaves empty frames when a photo is deleted; only an
+    // explicit deletion marker can distinguish these from an incomplete backup.
+    const incomingTomb = data.settings && data.settings.tomb || {};
+    const localTomb = mode === 'replace' ? {} : S.settings.tomb || {};
+    const usedTomb = {};
+    // A newer same-ID blob also changes retained pages. Validate its use there
+    // so a receipt cannot replace a photo (or a photo replace a receipt).
+    const changedImages = new Set(records.map(rec => rec.id));
+    const checkedPages = new Map(puts.map(page => [page.id, page]));
+    if (mode !== 'replace') for (const page of S.pages.values()) {
+      const refs = page.type === 'budget' ? ZN.budget.attachmentIds(page) : pictureIds(page);
+      if (!checkedPages.has(page.id) && refs.some(id => changedImages.has(id))) checkedPages.set(page.id, page);
+    }
+    for (const page of checkedPages.values()) for (const id of pictureIds(page)) {
+      const record = have.get(id);
+      if (!record) {
+        const deleted = Math.max(timestamp(incomingTomb['i:' + id]), timestamp(localTomb['i:' + id]));
+        if (!id || !deleted) throw new Error('A note or board photo is missing from this backup, with no record of it being deleted. Sync the original notebook and create a complete backup. Nothing has been restored.');
+        usedTomb['i:' + id] = deleted;
+      } else if (!validatedPhotos.has(id)) {
+        await validatePhoto(record);
+        validatedPhotos.add(id);
+      }
+    }
+    for (const page of checkedPages.values()) if (page.type === 'budget') {
       for (const id of ZN.budget.attachmentIds(page)) {
         if (!have.has(id) || have.get(id).kind !== 'attachment') throw new Error('A budget receipt is missing from this backup. Nothing has been restored.');
         const record = have.get(id), info = await S.attachmentInfo(record.blob);
@@ -174,6 +304,11 @@
     if (mode === 'replace' && data.settings && typeof data.settings === 'object') {
       const d = S.defaults();
       st = Object.assign(d, data.settings, { style: Object.assign(d.style, data.settings.style || {}), seeded: true });
+      st.sidebarLogo = logoURL(st.sidebarLogo);
+    } else if (mode !== 'replace' && Object.keys(usedTomb).some(key => usedTomb[key] > timestamp(localTomb[key]))) {
+      // Keep only the deletion evidence actually used by imported placeholders;
+      // unrelated backup deletions must not remove current notes or photos.
+      st = Object.assign({}, S.settings, { tomb: Object.assign({}, localTomb, usedTomb) });
     }
     await db.syncBatch({ pages: puts, images: records, replace: mode === 'replace', settings: st });
     if (st) try { localStorage.setItem('zn.style', JSON.stringify(st.style)); } catch (e) {}
@@ -263,7 +398,7 @@
       const off = S.on(event, () => { if (stats.isConnected) recount(); else off(); });
     }
     return h('div.settings',
-      h('p.set-note', h('b', 'Where your notes live: '), 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
+      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this phone. Connect OneDrive to sync the same notebook with your PC. Save a backup file from time to time.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
       stats,
       ZN.sync ? ZN.sync.pane() : null,
       h('div.set-group', h('h3', 'Backup file'),
@@ -272,7 +407,7 @@
           h('button.btn', { type: 'button', onclick: () => download().catch(e => ui.toast('Backup failed: ' + (e.message || e), { error: true })) }, ZN.icon('download', 15), 'Download a backup'),
           h('button.btn', { type: 'button', onclick: pickBackupFile }, ZN.icon('upload', 15), 'Restore from a file…'))),
       h('div.set-group', h('h3', 'Start over'),
-        h('p.set-note', 'Erase every page, picture and receipt attachment on this PC and begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — plus the example brainstorm board. Your style choices are kept.'),
+        h('p.set-note', 'Erase every page, picture and receipt attachment on this device and begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — plus the example brainstorm board. Your style choices are kept.'),
         h('div.set-actions',
           h('button.btn.danger', { type: 'button', onclick: () => startFresh() }, ZN.icon('trash', 15), 'Start a fresh notebook…'))));
   }
@@ -352,5 +487,5 @@
     show(panes[tab] ? tab : 'style');
   }
 
-  ZN.settings = { open, applyStyle, setStyle, exportAll, importData, download, normalizePage };
+  ZN.settings = { open, applyStyle, setStyle, exportAll, importData, download, normalizePage, logoURL };
 })();

@@ -1,2 +1,2 @@
 /* Generated from VERSION.txt by scripts/package-portable.ps1. */
-window.ZN.version = '2.7.0';
+window.ZN.version = '2.8.0';

@@ -110,7 +110,7 @@
       card.append(h('h2.card-title', ZN.icon('snip', 20), 'Latest snips',
         h('button.card-more', { type: 'button', onclick: () => ZN.go('snips') }, 'All snips →')));
       if (!blobs.length) {
-        card.append(h('div.empty', 'No snips yet', h('small', 'Press Alt + S to capture part of your screen — or take a screenshot with Win + Shift + S and paste it here with Ctrl + V.')));
+        card.append(h('div.empty', 'No snips yet', h('small', (ZN.mobile || ZN.android) ? 'Choose Add image to import a photo or screenshot from your phone.' : 'Press Alt + S to capture part of your screen — or take a screenshot with Win + Shift + S and paste it here with Ctrl + V.')));
       } else {
         card.append(h('div.thumbs', blobs.slice(0, 8).map(b =>
           h('button.thumb', { type: 'button', 'aria-label': b.name || 'Snip', onclick: () => ui.lightbox(b.id) }, S.setImg(h('img', { alt: '' }), b.id)))));
@@ -152,7 +152,7 @@
         start('todo', 'New to-do list', () => ZN.shell.newPage('todo'), 'Alt T'),
         start('board', 'New board', () => ZN.shell.newPage('board'), 'Alt B'),
         start('budget', 'New budget page', () => ZN.shell.newPage('budget')),
-        start('snip', 'Snip the screen', () => ZN.snip && ZN.snip.start(), 'Alt S'),
+        start('snip', (ZN.mobile || ZN.android) ? 'Add a picture' : 'Snip the screen', () => ZN.snip && ZN.snip.start(), (ZN.mobile || ZN.android) ? '' : 'Alt S'),
         start('layout', 'From a template', () => ZN.templates && ZN.templates.pick())),
       grid));
     fill();
@@ -224,6 +224,13 @@
   }
   const amountText = amount => Math.floor(amount / 100) + '.' + String(amount % 100).padStart(2, '0');
   const blank = () => ({ currency: 'SGD', budgets: {}, expenses: [] });
+  function expenseDates(row) {
+    const start = row.startDate, end = row.endDate;
+    if (start === undefined && end === undefined || start === '' && end === '') return null;
+    if (!validDate(start) || !validDate(end)) throw new Error('Choose both a valid start date and end date for the booking or service.');
+    if (end < start) throw new Error('The end date must be on or after the start date.');
+    return { startDate: start, endDate: end };
+  }
   function normalizeContent(raw) {
     if (raw == null) return blank();
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The budget page content is invalid.');
@@ -268,7 +275,11 @@
       if (typeof row.description !== 'string' || typeof row.category !== 'string' || (row.note !== undefined && typeof row.note !== 'string')) throw new Error('An expense has invalid text fields.');
       const ids = row.attachments === undefined ? [] : row.attachments;
       if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id)) throw new Error('An expense has invalid receipt references.');
-      return Object.assign({}, row, { description: row.description, category: row.category.trim() || 'Other', note: row.note || '', attachments: Array.from(new Set(ids)) });
+      const dates = expenseDates(row);
+      const normalized = Object.assign({}, row, { description: row.description, category: row.category.trim() || 'Other', note: row.note || '', attachments: Array.from(new Set(ids)) });
+      if (dates) Object.assign(normalized, dates);
+      else { delete normalized.startDate; delete normalized.endDate; }
+      return normalized;
     });
     return Object.assign({}, raw, { currency, budgets, expenses }, periodFields);
   }
@@ -300,7 +311,7 @@
   }
   function textOf(page) {
     const c = page && page.content || {};
-    return (Array.isArray(c.expenses) ? c.expenses : []).map(row => [row.date, row.description, row.category, row.note].filter(Boolean).join(' ')).join('\n');
+    return (Array.isArray(c.expenses) ? c.expenses : []).map(row => [row.date, row.startDate, row.endDate, row.description, row.category, row.note].filter(Boolean).join(' ')).join('\n');
   }
   const money = (minor, currency) => new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
   const monthLabel = month => new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -531,6 +542,21 @@
       const date = h('input.input', { type: 'date', required: true, value: original ? original.date : today >= range.start && today <= range.end ? today : range.start });
       const description = h('input.input', { type: 'text', required: true, maxlength: 400, autofocus: true, value: original ? original.description : '', placeholder: 'e.g. Lunch or electricity bill' });
       const amount = h('input.input', { type: 'text', inputmode: 'decimal', required: true, maxlength: 12, value: original ? amountText(original.amount) : '', placeholder: '0.00' });
+      const useDates = h('input', { type: 'checkbox', checked: !!(original && original.startDate) });
+      const startDate = h('input.input', { type: 'date', min: '1000-01-01', max: '9999-12-31', value: original && original.startDate || '' });
+      const endDate = h('input.input', { type: 'date', min: '1000-01-01', max: '9999-12-31', value: original && original.endDate || '' });
+      const bookingDates = h('div.budget-booking-fields',
+        h('div.budget-form-grid', field('Start date', startDate), field('End date', endDate)),
+        h('p.budget-help', 'For hotel stays, bookings or services. The Date above determines which budget period includes the full amount.'));
+      function refreshDates() {
+        bookingDates.hidden = !useDates.checked;
+        startDate.disabled = endDate.disabled = !useDates.checked;
+        startDate.required = endDate.required = !!useDates.checked;
+        endDate.min = validDate(startDate.value) ? startDate.value : '1000-01-01';
+      }
+      useDates.addEventListener('change', refreshDates);
+      startDate.addEventListener('input', refreshDates);
+      refreshDates();
       const listId = 'budget-categories-' + U.uid();
       // Use all saved expenses, including dates outside the current report.
       // Suggestions never rename existing categories or change their chart totals.
@@ -562,6 +588,7 @@
       const imported = new Map(); // retry a failed batch without creating duplicate blobs
       editor(original ? 'Edit expense' : 'Add expense', [
         field('Description', description), h('div.budget-form-grid', field('Date', date), field('Amount (' + initial.currency + ')', amount)),
+        h('div.budget-booking', h('label.budget-booking-toggle', useDates, h('span', 'Add start and end dates')), bookingDates),
         field('Category', category), h('datalist#' + listId, categoryNames.map(name => h('option', { value: name }))),
         h('p.budget-help', 'Choose a category used on your expense pages, or type a new one. Leave blank for Other.'),
         field('Notes', notes), h('div.budget-field', h('span', 'Receipts & invoices'), existing, upload,
@@ -571,6 +598,8 @@
         if (!desc) throw new Error('Enter a description for this expense.');
         if (!validDate(date.value)) throw new Error('Choose a valid expense date.');
         if (minor === null || minor <= 0) throw new Error('Enter an amount greater than zero, with up to two decimal places.');
+        const dates = useDates.checked ? expenseDates({ startDate: startDate.value, endDate: endDate.value }) : null;
+        if (useDates.checked && !dates) throw new Error('Choose both a start date and end date for the booking or service.');
         const assertFresh = () => {
           const fresh = content(), existingRow = id && fresh.expenses.find(row => row.id === id);
           if (fresh.currency !== initial.currency || id && (!existingRow || JSON.stringify(existingRow) !== originalJSON)) throw new Error('This expense changed while the editor was open. Cancel and reopen it to keep the latest changes.');
@@ -586,6 +615,8 @@
         const fresh = assertFresh();
         const record = Object.assign({}, original || {}, { id: id || U.uid(), date: date.value, description: desc, amount: minor,
           category: category.value.trim() || 'Other', note: notes.value.trim(), attachments: Array.from(new Set(attachmentList)) });
+        if (dates) Object.assign(record, dates);
+        else { delete record.startDate; delete record.endDate; }
         if (id) fresh.expenses = fresh.expenses.map(row => row.id === id ? record : row); else fresh.expenses.push(record);
         saveContent(normalizeContent(fresh));
         const shown = periodRange(selection());
@@ -660,7 +691,9 @@
       const body = h('tbody');
       data.expenses.forEach(row => body.append(h('tr',
         h('td.budget-date', h('time', { datetime: row.date }, dateLabel(row.date))),
-        h('td.budget-description', h('button.budget-expense-title', { type: 'button', onclick: () => editExpense(row.id) }, row.description || 'Untitled expense'), row.note ? h('p', row.note) : null),
+        h('td.budget-description', h('button.budget-expense-title', { type: 'button', onclick: () => editExpense(row.id) }, row.description || 'Untitled expense'),
+          row.startDate ? h('p.budget-booking-dates', 'Booking / service: ', h('time', { datetime: row.startDate }, dateLabel(row.startDate)), ' – ', h('time', { datetime: row.endDate }, dateLabel(row.endDate))) : null,
+          row.note ? h('p', row.note) : null),
         h('td', h('span.chip', row.category)), h('td.budget-amount', money(row.amount, data.currency)),
         h('td.budget-receipts', row.attachments.length ? row.attachments.map(id => receiptButton(id, renderRevision)) : h('span.muted', '—')),
         h('td', h('div.budget-row-actions', h('button.btn.sm.quiet', { type: 'button', 'aria-label': 'Edit ' + row.description, onclick: () => editExpense(row.id) }, 'Edit'),

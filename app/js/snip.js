@@ -247,6 +247,7 @@
   }
 
   async function start(opts) {
+    if ((ZN.mobile || ZN.android)) return uploadToEditor();
     opts = opts || {};
     if (busy) return null;
     ui.closeMenu();
@@ -922,6 +923,7 @@
 
   /* ---------- the Snip menu (top bar) ---------- */
   function menu(anchor) {
+    if ((ZN.mobile || ZN.android)) return uploadToEditor();
     return ui.menu(anchor, [
       { label: 'Capture a window or screen', sub: 'Pick it, then drag over the part you want', icon: 'snip', hint: 'Alt S', onClick: () => { start(); } },
       { label: 'Capture in 3 seconds', sub: 'Time to switch to another window first', icon: 'timer', onClick: () => { start({ delay: 3 }); } },
@@ -955,9 +957,9 @@
       h('h1', ZN.icon('snip', 32), 'Snips'),
       sub,
       h('div.listing-actions',
-        h('button.btn.primary', { type: 'button', 'data-tip': 'Capture a window or screen|Alt S', onclick: () => { start(); } }, ZN.icon('snip', 15), 'New snip'),
-        h('button.btn', { type: 'button', 'data-tip': 'Paste a screenshot from the clipboard|Ctrl V', onclick: pasteHere }, ZN.icon('clipboard', 15), 'Paste'),
-        h('button.btn', { type: 'button', 'data-tip': 'Bring in pictures from this PC', onclick: uploadHere }, ZN.icon('upload', 15), 'Upload'),
+        h('button.btn.primary', { type: 'button', 'data-tip': (ZN.mobile || ZN.android) ? 'Choose a photo or screenshot to edit' : 'Capture a window or screen|Alt S', onclick: () => { start(); } }, ZN.icon('snip', 15), (ZN.mobile || ZN.android) ? 'Edit a picture' : 'New snip'),
+        (ZN.mobile || ZN.android) ? null : h('button.btn', { type: 'button', 'data-tip': 'Paste a screenshot from the clipboard|Ctrl V', onclick: pasteHere }, ZN.icon('clipboard', 15), 'Paste'),
+        h('button.btn', { type: 'button', 'data-tip': (ZN.mobile || ZN.android) ? 'Choose pictures from this phone' : 'Bring in pictures from this PC', onclick: uploadHere }, ZN.icon('upload', 15), (ZN.mobile || ZN.android) ? 'Add pictures' : 'Upload'),
         seg),
       grid);
     el.append(h('div.page-wrap', sheet));
@@ -1087,7 +1089,7 @@
       seg.hidden = !all.length;
       U.clear(grid);
       if (!all.length) {
-        grid.append(h('div.empty.snip-none', 'Nothing snipped yet',
+        grid.append((ZN.mobile || ZN.android) ? h('div.empty.snip-none', 'No pictures yet', h('small', 'Choose Add pictures to import photos or screenshots from your phone. Choose Edit a picture to crop or annotate one.')) : h('div.empty.snip-none', 'Nothing snipped yet',
           h('div.snip-ways',
             way('snip', 'Alt + S', 'Pick a window or screen, then drag over the part you want.'),
             way('clipboard', 'Win + Shift + S, then Ctrl + V', 'Take a Windows screenshot and paste it anywhere in Z Note.'),
