@@ -16,6 +16,9 @@
 
   async function boot() {
     await ZN.store.init();
+    if ((ZN.mobile || ZN.android) && ZN.store.memoryOnly) {
+      throw new Error('Z Note could not open this phone’s saved notebook storage. Close and reopen the app before editing. Do not delete the app or clear its data.');
+    }
     if (ZN.settings) ZN.settings.applyStyle();
     const first = !ZN.store.settings.seeded && ZN.store.pages.size === 0;
     if (first) ZN.templates.seed();
@@ -31,5 +34,7 @@
   }
 
   window.addEventListener('error', e => console.error('[Z Note]', e.message, e.filename + ':' + e.lineno));
+  const mobile = ZN.mobile || ZN.android;
+  if (mobile) mobile.prepare();
   boot().catch(fatal);
 })();

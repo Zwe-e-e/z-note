@@ -314,6 +314,8 @@
     const pointer = { sx: 0, sy: 0, inside: false };
     const hist = { stack: [], idx: -1 };
     let tool = 'select', sel = new Set(), editing = null, gesture = null;
+    let gesturePointer = null, gestureEvent = null, pinch = null, touchHold = false;
+    const touches = new Map();
     let spaceDown = false, alive = true, selRect = null, fitRaf = 0;
     let lastClick = { t: 0, x: 0, y: 0, id: null };
     let snapGuides = [];
@@ -328,9 +330,10 @@
     const eraserEl = h('div.b-eraser', { hidden: true });
     const overlay = h('div.b-overlay', selLayer, snapLayer, attachEl, marqueeEl, eraserEl);
     const snapHint = h('div.b-snap-hint', { hidden: true }, 'Aligns with nearby notes · Ctrl / ⌘: move freely');
+    const touchInput = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const hint = h('div.b-hint', { hidden: true },
-      h('b', 'Double-click anywhere to drop a sticky note'),
-      h('span', 'Pick a tool on the left, or paste a screenshot with Ctrl + V'));
+      h('b', touchInput ? 'Pick a tool to add a note, picture or drawing' : 'Double-click anywhere to drop a sticky note'),
+      h('span', touchInput ? 'Drag empty space to move around. Pinch on empty space to zoom, or use the Hand tool to pinch anywhere.' : 'Pick a tool on the left, or paste a screenshot with Ctrl + V'));
     const titleEl = h('div.b-title-text', {
       contenteditable: 'plaintext-only', spellcheck: 'false', role: 'textbox', 'aria-label': 'Board title', 'data-ph': 'Untitled board'
     }, page.title || '');
@@ -1119,8 +1122,53 @@
     function begin(e, g) {
       clearSnapGuides();
       gesture = g;
+      gesturePointer = e.pointerId;
+      gestureEvent = e;
       try { board.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events have no capture */ }
       if (g.busy !== false) board.classList.add('busy');
+    }
+
+    function releasePointer(id) {
+      try { board.releasePointerCapture(id); } catch (err) { /* capture may already have ended */ }
+    }
+    function finishGesture(e, cancelled) {
+      if (!gesture || e.pointerId !== gesturePointer) return;
+      const g = gesture, id = gesturePointer;
+      gesture = null; gesturePointer = null; gestureEvent = null;
+      releasePointer(id);
+      board.classList.remove('busy', 'panning');
+      g.end(e, local(e), cancelled);
+    }
+    function cancelPointers() {
+      if (gesture && gestureEvent) finishGesture(gestureEvent, true);
+      for (const id of touches.keys()) releasePointer(id);
+      touches.clear(); pinch = null; touchHold = false;
+      board.classList.remove('panning');
+      lastClick = { t: 0, x: 0, y: 0, id: null };
+    }
+    function startPinch() {
+      // Only navigation gestures become pinches. Drawing and moving notes
+      // stay owned by their original pointer until that pointer is released.
+      if (!gesture || !gesture.navigation || touches.size !== 2 || !touches.has(gesturePointer)) return false;
+      const pair = Array.from(touches.entries());
+      const a = local(pair[0][1]), b = local(pair[1][1]);
+      const sx = (a.sx + b.sx) / 2, sy = (a.sy + b.sy) / 2;
+      finishGesture(gestureEvent, true);
+      pinch = { ids: pair.map(p => p[0]), distance: Math.max(1, Math.hypot(b.sx - a.sx, b.sy - a.sy)),
+        k: view.k, wx: (sx - view.x) / view.k, wy: (sy - view.y) / view.k };
+      touchHold = true;
+      lastClick = { t: 0, x: 0, y: 0, id: null };
+      for (const id of pinch.ids) try { board.setPointerCapture(id); } catch (err) { /* synthetic events */ }
+      board.classList.add('panning');
+      return true;
+    }
+    function movePinch() {
+      const a = local(touches.get(pinch.ids[0])), b = local(touches.get(pinch.ids[1]));
+      const k = clamp(pinch.k * Math.hypot(b.sx - a.sx, b.sy - a.sy) / pinch.distance, 0.1, 4);
+      view.k = k;
+      view.x = (a.sx + b.sx) / 2 - pinch.wx * k;
+      view.y = (a.sy + b.sy) / 2 - pinch.wy * k;
+      applyView();
     }
     /* true on the second click of a double-click on the same thing */
     function clicked(p, id) {
@@ -1144,7 +1192,7 @@
     function panGesture(e) {
       const x0 = e.clientX, y0 = e.clientY, vx = view.x, vy = view.y;
       return {
-        busy: false,
+        busy: false, navigation: true,
         move(ev) { view.x = vx + ev.clientX - x0; view.y = vy + ev.clientY - y0; applyView(); },
         end() {}
       };
@@ -1428,7 +1476,14 @@
     }
 
     function onDown(e) {
-      if (gesture || e.target.closest('.b-ui')) return;
+      if (e.target.closest('.b-ui')) return;
+      if (editing && editing.target.contains(e.target)) return;
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, e);
+        try { board.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
+        if (startPinch() || pinch || touchHold || gesture) { e.preventDefault(); return; }
+      }
+      if (gesture || pinch || touchHold) return;
       const p = local(e);
       if (editing) {
         if (editing.target.contains(e.target)) return;      // placing the caret inside the text being edited
@@ -1452,7 +1507,11 @@
           return;
         }
         const it = itemUnder(e.target);
-        if (!it) { begin(e, marqueeGesture(e, p)); return; }
+        if (!it) {
+          if (e.pointerType === 'touch') { board.classList.add('panning'); begin(e, panGesture(e)); }
+          else begin(e, marqueeGesture(e, p));
+          return;
+        }
         if (e.shiftKey) { if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id); afterSel(); return; }
         const was = sel.has(it.id);
         if (!was) select([it.id]);
@@ -1465,18 +1524,28 @@
       else if (tool === 'eraser') begin(e, eraseGesture(e, p));
     }
     function onMove(e) {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, e);
+      if (pinch) {
+        if (pinch.ids.includes(e.pointerId)) { e.preventDefault(); movePinch(); }
+        return;
+      }
+      if (touchHold || (gesture && e.pointerId !== gesturePointer)) return;
       const p = local(e);
       pointer.sx = p.sx; pointer.sy = p.sy; pointer.inside = true;
       if (tool === 'eraser') { eraserEl.style.left = p.sx + 'px'; eraserEl.style.top = p.sy + 'px'; eraserEl.hidden = false; }
-      if (gesture) gesture.move(e, p);
+      if (gesture) { gestureEvent = e; gesture.move(e, p); }
     }
     function onUp(e) {
-      if (!gesture) return;
-      const g = gesture;
-      gesture = null;
-      try { board.releasePointerCapture(e.pointerId); } catch (err) { /* nothing was captured */ }
-      board.classList.remove('busy', 'panning');
-      g.end(e, local(e), e.type === 'pointercancel');
+      if (touches.delete(e.pointerId)) releasePointer(e.pointerId);
+      if (pinch) {
+        if (pinch.ids.includes(e.pointerId)) { pinch = null; board.classList.remove('panning'); }
+        touchHold = touches.size > 0;
+        return;
+      }
+      if (touchHold) { touchHold = touches.size > 0; return; }
+      if (!gesture || e.pointerId !== gesturePointer) return;
+      finishGesture(e, e.type === 'pointercancel');
+      touchHold = touches.size > 0;
     }
     function onLeave() { pointer.inside = false; eraserEl.hidden = true; }
 
@@ -1599,6 +1668,7 @@
       if (e.key === ' ' && spaceDown) { spaceDown = false; board.classList.remove('space'); }
     }
     function onBlur() {
+      cancelPointers();
       clearSnapGuides();
       if (spaceDown) { spaceDown = false; board.classList.remove('space'); }
     }
@@ -1694,6 +1764,7 @@
     if (!board.contains(document.activeElement)) board.focus({ preventScroll: true });
 
     function prepareExport() {
+      cancelPointers();
       if (editing) commitEdit();
       nudgeCommit.flush();
       saveView.flush();

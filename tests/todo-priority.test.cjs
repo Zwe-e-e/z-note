@@ -145,6 +145,26 @@ function harness(tasks = [], options = {}) {
 const task = (id, extra = {}) => Object.assign({ id, text: id + ' task', pri: 0, done: false, due: null, note: '', created: 100, doneAt: 0 }, extra);
 const ids = tasks => Array.from(tasks, t => t.id);
 
+test('the Add button saves a task with its selected priority without keyboard Enter', () => {
+  const h = harness([task('existing')]); h.mount();
+  const input = h.host.querySelector('.todo-input');
+  h.host.querySelector('.todo-add-priority').value = 'C'; input.value = 'Phone task @fri';
+  h.host.querySelector('.todo-submit').fire('click');
+  assert.equal(h.tasks.length, 2); assert.equal(h.tasks[1].text, 'Phone task');
+  assert.equal(h.tasks[1].priority, 'C'); assert.equal(h.tasks[1].due, '2026-11-27');
+  assert.equal(input.value, ''); assert.equal(h.saved.get('list1').content.tasks.length, 2);
+  h.host.querySelector('.todo-submit').fire('click'); assert.equal(h.tasks.length, 2);
+});
+
+test('composing Enter cannot submit or create a task prematurely', () => {
+  const h = harness([task('existing')]); h.mount();
+  const input = h.host.querySelector('.todo-input'); input.value = 'Composing text';
+  input.fire('keydown', { key: 'Enter', isComposing: true });
+  input.fire('keydown', { key: 'Enter', keyCode: 229 });
+  h.host.querySelector('.task-text').fire('keydown', { key: 'Enter', isComposing: true });
+  assert.equal(h.tasks.length, 1); assert.equal(h.saved.size, 0); assert.equal(input.value, 'Composing text');
+});
+
 test('legacy important tasks become High and unflagged tasks become Medium without mutating saved data', () => {
   const h = harness(), old = [task('one', { pri: 1 }), task('two'), task('three', { priority: 'C', pri: 1 }), task('four', { priority: 'invalid', pri: 1 })];
   const before = JSON.stringify(old);

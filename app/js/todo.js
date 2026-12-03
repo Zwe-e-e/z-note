@@ -242,7 +242,7 @@
     const noteOpen = new Set();
     let alive = true, offSort = () => {};
 
-    const addInput = h('input.todo-input', { type: 'text', placeholder: 'Add a to-do and press Enter', 'aria-label': 'Add a to-do', maxlength: 400 });
+    const addInput = h('input.todo-input', { type: 'text', placeholder: 'Add a to-do', 'aria-label': 'Add a to-do', enterkeyhint: 'done', maxlength: 400 });
     const addPriority = prioritySelect('B', 'New task priority', 'todo-add-priority');
     const head = ZN.pageHead(page, { onLeave: () => addInput.focus() });
     const progress = h('div.todo-progress');
@@ -252,7 +252,8 @@
     const doneHead = h('button.done-head', { type: 'button' });
     const doneEl = h('div.tasks.tasks-done');
     const sheet = h('div.sheet.page.todo', head.el,
-      h('div.todo-add', h('span.todo-plus', ZN.icon('plus', 17)), addInput, addPriority),
+      h('div.todo-add', h('span.todo-plus', ZN.icon('plus', 17)), addInput, addPriority,
+        h('button.btn.sm.todo-submit', { type: 'button', 'aria-label': 'Add task', onclick: () => { addFromInput(); addInput.focus(); } }, 'Add')),
       h('div.todo-hint', 'Use 3 columns to arrange priorities, or keep the original list in 1 column. ', h('kbd', '@fri'), ' sets a date; ', h('kbd', '!'), ' adds to A · High. ', h('kbd', 'Ctrl Z'), ' undoes task changes; ', h('kbd', 'Ctrl Shift Z'), ' redoes them.'),
       h('div.task-layout-bar', h('span.task-layout-label', 'View'), layout.el),
       progress, openEl, announcement, doneHead, doneEl);
@@ -509,6 +510,7 @@
     });
 
     sheet.addEventListener('keydown', e => {
+      if (e.isComposing || e.keyCode === 229) return;
       const te = e.target.closest ? e.target.closest('.task-text') : null;
       if (!te) {
         if (e.target.classList && e.target.classList.contains('task-note') && e.key === 'Escape') e.target.blur();
@@ -555,7 +557,7 @@
     });
 
     addInput.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); addFromInput(); }
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addFromInput(); }
       else if (e.key === 'ArrowDown') { const f = sheet.querySelector('.task-text'); if (f) { e.preventDefault(); C.set(f, 'end'); } }
       else if (e.key === 'ArrowUp') { e.preventDefault(); head.focusTitle(); }
     });
@@ -586,7 +588,7 @@
 
   ZN.views.tasks = function (el) {
     let alive = true, offDrag = null;
-    const input = h('input.todo-input', { type: 'text', placeholder: 'Add a to-do to your inbox and press Enter', 'aria-label': 'Add a to-do', maxlength: 400 });
+    const input = h('input.todo-input', { type: 'text', placeholder: 'Add a to-do to your inbox', 'aria-label': 'Add a to-do', enterkeyhint: 'done', maxlength: 400 });
     const tabsEl = h('div.tabs', { role: 'tablist' });
     const body = h('div.tasks-body');
     const announcement = h('div.todo-announcement', { role: 'status', 'aria-live': 'polite' });
@@ -594,21 +596,25 @@
     const sheet = h('div.sheet.listing.tasks-view',
       h('h1', ZN.icon('tasks', 32), 'Tasks'),
       h('p.sub', 'Every to-do from your lists and the tick-boxes inside your notes, gathered in one place.'),
-      h('div.todo-add', h('span.todo-plus', ZN.icon('plus', 17)), input),
+      h('div.todo-add', h('span.todo-plus', ZN.icon('plus', 17)), input,
+        h('button.btn.sm.todo-submit', { type: 'button', 'aria-label': 'Add task to inbox', onclick: () => { addInboxTask(); input.focus(); } }, 'Add')),
       modeControl.el,
       h('p.todo-hint', 'Choose a view, then adjust priorities when you are ready. Tasks stay in their original lists and notes. ', h('kbd', 'Ctrl Z'), ' undoes task changes; ', h('kbd', 'Ctrl Shift Z'), ' redoes them.'),
       tabsEl, body, announcement);
     el.append(h('div.page-wrap', sheet));
 
     const history = taskHistory(sheet, () => alive, render, announcement);
-    input.addEventListener('keydown', e => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
+    function addInboxTask() {
       if (!parseQuick(input.value).text) return;
       const list = inboxPage();
       if (!history.change([list], () => quickAdd(input.value, list))) return;
       input.value = '';
       ui.toast('Added to “' + ZN.pageTitle(list) + '”', { action: { label: 'Open', fn: () => ZN.openPage(list.id) } });
+    }
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      addInboxTask();
     });
 
     const currentItem = key => collect().find(item => item.key === key);

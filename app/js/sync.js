@@ -92,7 +92,7 @@
       let f;
       try { f = await hnd.getFile(); } catch (e) { throw new Error('A notebook page is not readable yet. Wait for the folder service to finish, then sync again.'); }
       let c = pageCache.get(name);
-      if (!c || c.lm !== f.lastModified || c.size !== f.size) {
+      if (hnd.mobileHandle || hnd.androidHandle || !c || c.lm !== f.lastModified || c.size !== f.size) {
         try {
           const raw = JSON.parse(await f.text());
           if (!raw || !SAFE_ID.test(String(raw.id))) throw new Error('Invalid page');
@@ -118,7 +118,7 @@
       let f;
       try { f = await hnd.getFile(); } catch (e) { throw new Error('Picture information is not readable yet. Wait for the folder service to finish, then sync again.'); }
       let c = imgCache.get(name);
-      if (!c || c.lm !== f.lastModified || c.size !== f.size) {
+      if (hnd.mobileHandle || hnd.androidHandle || !c || c.lm !== f.lastModified || c.size !== f.size) {
         try {
           const meta = JSON.parse(await f.text());
           if (!meta || !SAFE_ID.test(String(meta.id)) || !SAFE_IMG.test(String(meta.file))) throw new Error('Invalid picture information');
@@ -509,6 +509,7 @@
     try {
       const location = await db.get('meta', 'syncLocation');
       sync.dir = location !== undefined && location !== null ? location.handle || null : (await db.get('meta', 'syncDir')) || null;
+      if ((ZN.mobile || ZN.android) && sync.dir) sync.dir = (ZN.mobile || ZN.android).restoreHandle(sync.dir);
       sync.direct = !!(location && location.direct);
     } catch (e) { sync.dir = null; sync.direct = false; }
     if (!sync.dir) return;

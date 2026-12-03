@@ -22,6 +22,8 @@
   let appEl, sideEl, topEl, viewEl, saveEl = null, saveFade = null;
   let current = null;                       // the mounted view: { unmount?, insertImage?, focusTitle? }
   let route = { name: 'home', arg: '' };
+  let mobileQuery = null, mobileOpen = false, drawerBackdrop = null;
+  const isMobile = () => !!((ZN.mobile || ZN.android) && mobileQuery && mobileQuery.matches);
 
   ZN.pageTitle = p => (p && p.title) || (p && p.type === 'notebook' ? 'Untitled notebook' : 'Untitled');
   ZN.pageIcon = function (p, size) {
@@ -48,6 +50,7 @@
 
   function renderRoute() {
     ui.closeMenu();
+    if (isMobile() && mobileOpen) closeMobileSidebar(false);
     if (current && current.unmount) { try { current.unmount(); } catch (e) { console.error(e); } }
     current = null;
     route = parseHash();
@@ -125,6 +128,7 @@
     const top = old ? old.scrollTop : 0;
     U.clear(sideEl);
     const due = ZN.tasks ? ZN.tasks.dueCount() : 0;
+    const logo = ZN.settings ? ZN.settings.logoURL(S.settings.sidebarLogo) : '';
     const scroll = h('div.side-scroll', { role: 'tree' });
 
     const favs = S.live().filter(p => p.fav && p.type !== 'notebook')
@@ -141,8 +145,14 @@
 
     sideEl.append(
       h('div.brand',
-        h('div.brand-mark', 'Z'), h('div.brand-name', 'Note'),
-        h('button.ibtn', { type: 'button', 'data-act': 'collapse', 'data-tip': 'Hide sidebar|Ctrl \\' }, ZN.icon('sidebar', 17))),
+        h('button.brand-mark' + (logo ? '.custom-logo' : ''),
+          { type: 'button', 'data-act': 'style', 'aria-label': 'Customize sidebar logo', title: 'Customize sidebar logo' },
+          logo ? h('img', { src: logo, alt: '', onerror: e => {
+            const mark = e.currentTarget.parentElement;
+            if (mark) { mark.textContent = 'Z'; mark.classList.remove('custom-logo'); }
+          } }) : 'Z'),
+        h('div.brand-name', 'Note'),
+        h('button.ibtn.sidebar-close', { type: 'button', 'data-act': 'collapse', 'aria-label': 'Close sidebar', 'data-tip': 'Hide sidebar|Ctrl \\' }, ZN.icon('sidebar', 17))),
       h('button.side-search', { type: 'button', 'data-act': 'search' }, ZN.icon('search', 15), h('span', 'Search'), h('kbd', 'Ctrl K')),
       h('div.side-new', h('button.btn.primary', { type: 'button', 'data-act': 'new' }, ZN.icon('plus', 15), 'New')),
       h('nav.side-nav', navRow('home', 'home', 'Home'), navRow('tasks', 'tasks', 'Tasks', due), navRow('snips', 'snip', 'Snips')),
@@ -184,9 +194,39 @@
     renderSidebar();
   }
   function toggleSidebar() {
+    if (isMobile()) {
+      mobileOpen = !mobileOpen;
+      updateSidebarMode();
+      renderTopbar();
+      const focus = mobileOpen ? sideEl.querySelector('.sidebar-close') : topEl.querySelector('.sidebar-toggle');
+      if (focus) focus.focus({ preventScroll: true });
+      return;
+    }
     const off = appEl.classList.toggle('side-off');
     S.setSetting('sidebarCollapsed', off);
+    updateSidebarMode();
     renderTopbar();
+  }
+
+  function updateSidebarMode() {
+    const mobile = isMobile();
+    const closed = mobile ? !mobileOpen : !!S.settings.sidebarCollapsed;
+    appEl.classList.toggle('side-off', closed);
+    appEl.classList.toggle('mobile-drawer-open', mobile && mobileOpen);
+    if (drawerBackdrop) drawerBackdrop.hidden = !mobile || !mobileOpen;
+    sideEl.inert = closed;
+    sideEl.setAttribute('aria-hidden', String(closed));
+    document.getElementById('main').inert = mobile && mobileOpen;
+  }
+
+  function closeMobileSidebar(returnFocus = true) {
+    if (!isMobile() || !mobileOpen) return false;
+    mobileOpen = false;
+    updateSidebarMode();
+    renderTopbar();
+    const button = topEl.querySelector('.sidebar-toggle');
+    if (returnFocus && button) button.focus({ preventScroll: true });
+    return true;
   }
 
   function isAncestor(aId, bId) {
@@ -205,11 +245,11 @@
         if (a === 'go') { ZN.go(act.dataset.to); return; }
         if (a === 'new') { newMenu(act); return; }
         if (a === 'new-nb') { newNotebook(); return; }
-        if (a === 'search') { if (ZN.search) ZN.search.open(); return; }
-        if (a === 'style') { if (ZN.settings) ZN.settings.open(); return; }
-        if (a === 'updates') { if (ZN.updates) ZN.updates.open(); return; }
-        if (a === 'ai') { if (ZN.settings) ZN.settings.open('ai'); return; }
-        if (a === 'donate') { ZN.support.open(); return; }
+        if (a === 'search') { closeMobileSidebar(false); if (ZN.search) ZN.search.open(); return; }
+        if (a === 'style') { closeMobileSidebar(false); if (ZN.settings) ZN.settings.open(); return; }
+        if (a === 'updates') { closeMobileSidebar(false); if (ZN.updates) ZN.updates.open(); return; }
+        if (a === 'ai') { closeMobileSidebar(false); if (ZN.settings) ZN.settings.open('ai'); return; }
+        if (a === 'donate') { closeMobileSidebar(false); ZN.support.open(); return; }
         if (a === 'collapse') { toggleSidebar(); return; }
       }
       if (row) ZN.openPage(row.dataset.id);
@@ -384,7 +424,7 @@
   function renderTopbar() {
     U.clear(topEl);
     if (appEl.classList.contains('side-off')) {
-      topEl.append(h('button.ibtn', { type: 'button', 'data-tip': 'Show sidebar|Ctrl \\', onclick: toggleSidebar }, ZN.icon('sidebar', 18)));
+      topEl.append(h('button.ibtn.sidebar-toggle', { type: 'button', 'aria-label': 'Open notebooks menu', 'aria-controls': 'sidebar', 'aria-expanded': 'false', 'data-tip': 'Show sidebar|Ctrl \\', onclick: toggleSidebar }, ZN.icon('sidebar', 18)));
     }
     const crumbs = h('div.crumbs');
     let page = route.name === 'p' ? S.get(route.arg) : null;
@@ -406,7 +446,7 @@
     saveEl = h('span.save-state.quiet', 'saved');
     const right = h('div.top-right', saveEl, ZN.sync && ZN.sync.dir ? ZN.sync.chip() : null,
       ZN.awake ? ZN.awake.button() : null,
-      h('button.btn.sm', { type: 'button', 'data-tip': 'Capture part of your screen|Alt S', onclick: e => ZN.snip && ZN.snip.menu(e.currentTarget) }, ZN.icon('snip', 15), 'Snip'));
+      h('button.btn.sm', { type: 'button', 'data-tip': (ZN.mobile || ZN.android) ? 'Add a photo or screenshot' : 'Capture part of your screen|Alt S', onclick: e => ZN.snip && ZN.snip.menu(e.currentTarget) }, ZN.icon('snip', 15), (ZN.mobile || ZN.android) ? 'Add image' : 'Snip'));
     if (page && page.type !== 'notebook') {
       right.append(h('button.ibtn' + (page.fav ? '.fav-on' : ''), {
         type: 'button', 'data-tip': page.fav ? 'Remove from favourites' : 'Add to favourites',
@@ -505,12 +545,19 @@
     sideEl = document.getElementById('sidebar');
     topEl = document.getElementById('topbar');
     viewEl = document.getElementById('view');
-    if (S.settings.sidebarCollapsed) appEl.classList.add('side-off');
+    mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 700px)') : null;
+    drawerBackdrop = h('button.sidebar-backdrop', { type: 'button', hidden: true, tabindex: '-1', 'aria-label': 'Close notebooks menu', onclick: () => closeMobileSidebar() });
+    appEl.append(drawerBackdrop);
+    updateSidebarMode();
+    if (mobileQuery && mobileQuery.addEventListener) mobileQuery.addEventListener('change', () => {
+      mobileOpen = false; updateSidebarMode(); renderTopbar();
+    });
     bindSidebar();
     renderSidebar();
 
     S.on('tree', () => { queueSidebar(); queueTopbar(); });
     S.on('content', U.debounce(renderSidebar, 400));
+    S.on('settings', key => { if (key === 'sidebarLogo') queueSidebar(); });
     S.on('save', showSave);
     S.on('external', ids => {
       if (route.name !== 'p' || ids.indexOf(route.arg) < 0) return;
@@ -528,6 +575,15 @@
 
     window.addEventListener('hashchange', renderRoute);
     document.addEventListener('keydown', e => {
+      if (isMobile() && mobileOpen && !document.querySelector('.modal-back, dialog[open]') && !ui.menuOpen()) {
+        if (e.key === 'Escape') { e.preventDefault(); closeMobileSidebar(); return; }
+        if (e.key === 'Tab') {
+          const choices = Array.from(sideEl.querySelectorAll('button:not([disabled]), [tabindex="0"], input:not([disabled])')).filter(node => node.offsetParent !== null);
+          const first = choices[0], last = choices[choices.length - 1];
+          if (first && e.shiftKey && (document.activeElement === first || !sideEl.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+          else if (first && !e.shiftKey && (document.activeElement === last || !sideEl.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+        }
+      }
       const mod = e.ctrlKey || e.metaKey;
       const k = (e.key || '').toLowerCase();
       if (mod && !e.shiftKey && !e.altKey && k === 'k') {
@@ -548,7 +604,7 @@
   }
 
   ZN.shell = {
-    init, newPage, newNotebook, pageMenu, removePage, toggleSidebar,
+    init, newPage, newNotebook, pageMenu, removePage, toggleSidebar, closeMobileSidebar,
     refresh: renderRoute,
     route: () => route,
     view: () => current,

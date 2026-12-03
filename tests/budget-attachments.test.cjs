@@ -19,7 +19,7 @@ const projectExpense = ids => ({ ...expense(ids), periodMode: 'project',
 });
 
 async function harness(options = {}) {
-  const data = { pages: new Map((options.pages || [book, original]).map(p => [p.id, clone(p)])), blobs: new Map(), meta: new Map([['settings', { seeded: true, seedAt: 0, tomb: {}, style: { paper: 'cream' } }]]) };
+  const data = options.data || { pages: new Map((options.pages || [book, original]).map(p => [p.id, clone(p)])), blobs: new Map(), meta: new Map([['settings', { seeded: true, seedAt: 0, tomb: {}, style: { paper: 'cream' } }]]) };
   let next = 0, timer = 0;
   const timers = new Map(), commits = [];
   const uiState = { nodes: [], modals: [], toasts: [], listeners: new Map(), app: { inert: false }, reloads: 0 };
@@ -51,7 +51,7 @@ async function harness(options = {}) {
       if (spec.settings) data.meta.set('settings', clone(spec.settings));
     }
   };
-  const ZN = { db, util: {
+  const ZN = { db, views: {}, util: {
     uid: () => 'local' + (++next), imageSize: async () => options.badImage ? { w: 0, h: 0 } : { w: 20, h: 30 },
     cleanHTML: value => value, text: value => value, h: element, ago: () => 'just now',
     clear(node) { node.children = []; return node; },
@@ -70,7 +70,8 @@ async function harness(options = {}) {
     showDirectoryPicker() { throw new Error('No real folder access allowed'); }
   };
   context.window = context;
-  for (const name of ['store', 'settings', 'sync']) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../app/js/' + name + '.js'), 'utf8'), context);
+  const modules = options.realBudget ? ['store', 'home', 'settings', 'sync'] : ['store', 'settings', 'sync'];
+  for (const name of modules) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../app/js/' + name + '.js'), 'utf8'), context);
   await ZN.store.init();
   return { ZN, S: ZN.store, data, commits, uiState };
 }
@@ -176,6 +177,81 @@ test('backup JSON round trip keeps project dates, each period budget, monthly bu
   assert.equal(target.data.blobs.get(rec.id).name, 'invoice.pdf');
   assert.equal(target.data.blobs.get(rec.id).kind, 'attachment');
   assert.equal(await target.data.blobs.get(rec.id).blob.text(), await rec.blob.text());
+});
+
+test('expense booking dates survive JSON backup, reload, two-device sync and a return edit with receipt bytes intact', async () => {
+  const source = await harness({ realBudget: true }), rec = await seedBudget(source);
+  const expected = projectExpense([rec.id]);
+  Object.assign(expected.expenses[0], {
+    description: 'Hotel booking', date: '2026-11-25', startDate: '2026-12-03', endDate: '2026-12-06',
+    note: 'Deposit paid before the stay', reservation: { reference: 'SYNTHETIC-BOOKING', guests: 2 }
+  });
+  source.S.get('budget1').content = clone(expected); source.S.touch('budget1');
+  const backup = JSON.parse(JSON.stringify(await source.ZN.settings.exportAll()));
+  const restored = await harness({ realBudget: true });
+  await restored.ZN.settings.importData(backup, 'replace');
+  assert.deepEqual(restored.data.pages.get('budget1').content, expected);
+  // Restore intentionally requires a reload before folder sync. Reopen the same
+  // synthetic persistent DB with fresh store/settings/sync modules.
+  const first = await harness({ realBudget: true, data: restored.data }), shared = new Folder('Booking test');
+  assert.equal(await first.ZN.sync.attach(shared, { choice: 'merge' }), true);
+  const second = await harness({ realBudget: true });
+  assert.equal(await second.ZN.sync.attach(shared, { choice: 'merge', existing: true }), true);
+  assert.deepEqual(clone(second.S.get('budget1').content), expected);
+  assert.equal(await (await second.S.getAttachment(rec.id)).blob.text(), await rec.blob.text());
+  assert.equal((await second.S.getAttachment(rec.id)).mod, rec.mod);
+  assert.equal(second.ZN.budget.monthlySummary(second.S.get('budget1').content, '2026-11').spent, 1234);
+  assert.equal(second.ZN.budget.monthlySummary(second.S.get('budget1').content, '2026-12').spent, 0);
+
+  const changed = second.S.get('budget1');
+  Object.assign(changed.content.expenses[0], { endDate: '2026-12-08', note: 'Stay extended; original receipt retained' });
+  second.S.touch(changed.id); changed.mod = Math.max(changed.mod, first.S.get('budget1').mod + 1);
+  await second.S.flush();
+  assert.equal(await second.ZN.sync.run(), true);
+  assert.equal(await first.ZN.sync.run(), true);
+  const returned = first.S.get('budget1').content.expenses[0];
+  assert.deepEqual(clone(returned), { ...expected.expenses[0], endDate: '2026-12-08', note: 'Stay extended; original receipt retained' });
+  assert.equal(await (await first.S.getAttachment(rec.id)).blob.text(), await rec.blob.text());
+  const exportedAgain = JSON.parse(JSON.stringify(await first.ZN.settings.exportAll()));
+  const final = await harness({ realBudget: true });
+  await final.ZN.settings.importData(exportedAgain, 'replace');
+  assert.deepEqual(final.data.pages.get('budget1').content.expenses[0], clone(returned));
+  assert.equal(await final.data.blobs.get(rec.id).blob.text(), await rec.blob.text());
+});
+
+test('removing an expense booking range syncs without losing the expense date, metadata or receipt', async () => {
+  const first = await harness({ realBudget: true }), rec = await seedBudget(first), shared = new Folder('Booking removal');
+  Object.assign(first.S.get('budget1').content.expenses[0], { startDate: '2026-12-03', endDate: '2026-12-06', reference: 'Keep this booking reference' });
+  first.S.touch('budget1');
+  assert.equal(await first.ZN.sync.attach(shared, { choice: 'merge' }), true);
+  const second = await harness({ realBudget: true });
+  assert.equal(await second.ZN.sync.attach(shared, { choice: 'merge', existing: true }), true);
+  const row = second.S.get('budget1').content.expenses[0];
+  delete row.startDate; delete row.endDate;
+  second.S.touch('budget1');
+  second.S.get('budget1').mod = Math.max(second.S.get('budget1').mod, first.S.get('budget1').mod + 1);
+  await second.S.flush();
+  assert.equal(await second.ZN.sync.run(), true);
+  assert.equal(await first.ZN.sync.run(), true);
+  assert.deepEqual(clone(first.S.get('budget1').content.expenses[0]), { ...expense([rec.id]).expenses[0], reference: 'Keep this booking reference' });
+  assert.equal(await (await first.S.getAttachment(rec.id)).blob.text(), await rec.blob.text());
+});
+
+test('invalid expense booking ranges reject restore before replacing current notes or receipts', async () => {
+  const source = await harness({ realBudget: true }), rec = await seedBudget(source);
+  const complete = JSON.parse(JSON.stringify(await source.ZN.settings.exportAll()));
+  for (const dates of [{ startDate: '2026-12-03' }, { endDate: '2026-12-06' },
+    { startDate: '2026-12-08', endDate: '2026-12-03' }, { startDate: '2026-02-30', endDate: '2026-03-03' }]) {
+    const target = await harness({ realBudget: true }), keep = await seedBudget(target), backup = clone(complete);
+    target.S.settings.syncLocationPath = 'C:\\Synthetic notebook';
+    Object.assign(backup.pages.find(p => p.type === 'budget').content.expenses[0], dates);
+    const before = clone(Array.from(target.data.pages)), bytes = await target.data.blobs.get(keep.id).blob.text();
+    await assert.rejects(target.ZN.settings.importData(backup, 'replace'));
+    assert.equal(target.commits.length, 0);
+    assert.deepEqual(Array.from(target.data.pages), before);
+    assert.equal(await target.data.blobs.get(keep.id).blob.text(), bytes);
+    assert.equal(target.S.settings.syncLocationPath, 'C:\\Synthetic notebook');
+  }
 });
 
 test('missing or invalid backup receipts reject before replacing existing notes', async () => {

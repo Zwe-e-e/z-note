@@ -1,8 +1,10 @@
 # Z Note
 
-**Current release: [v2.7.0](https://github.com/Zwe-e-e/z-note/releases/tag/v2.7.0)** · Released 30 November 2026 · [Release history](CHANGELOG.md)
+**Current release: [v2.8.0](https://github.com/Zwe-e-e/z-note/releases/tag/v2.8.0)** · Released 3 December 2026 · [Release history](CHANGELOG.md)
 
-**New in v2.7.0:** Connect Codex to selected notebooks and task lists through the optional local MCP plugin. Search notes, update tasks, and record completed work as checked, struck-through tasks when you ask in chat. You choose the access, and the workflow asks for a destination when you have not named one. The full portable download includes **Install Z Note for Codex.cmd**; normal note-taking needs no AI setup. [Setup guide](integrations/z-note-mcp/README.md)
+**New in v2.8.0:** Add start and end dates to hotel stays, bookings and other expenses; customize the top-left sidebar logo; and restore backups with stronger photo and revision checks. Booking dates stay with the expense while its original **Date** controls budget totals. Incomplete photo backups cannot replace existing notes, image edits keep their modification timestamps, and newer favourites and notebook moves are retained during merges.
+
+**Included since v2.7.0:** Connect Codex to selected notebooks and task lists through the optional local MCP plugin. Search notes, update tasks, and record completed work as checked, struck-through tasks when you ask in chat. You choose the access, and the workflow asks for a destination when you have not named one. The full portable download includes **Install Z Note for Codex.cmd**; normal note-taking needs no AI setup. [Setup guide](integrations/z-note-mcp/README.md)
 
 **Included since v2.6.3:** The Windows icon launcher locates the app beside the actual running **Z Note.exe**, shows the full paths when opening fails, and distinguishes missing files from access errors. If only the Windows helper is missing, it explains the unavailable native features and opens the same page in browser mode. Both the full portable download and automatic update include this updated launcher. Notes, browser storage and this PC's source-folder settings are unchanged.
 
@@ -20,11 +22,11 @@ Your installed version appears at the bottom of the app sidebar and in the **Sty
 
 A portable notebook you download to your PC and open in your own browser. Notes, tasks, boards, screen snips, themes, local folder saving and Keep Awake are included.
 
-**[Download page](https://zwe-e-e.github.io/z-note/)** · **[Download Z Note v2.7.0 Portable ZIP](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.7.0-With-Icon.zip)**
+**[Download page](https://zwe-e-e.github.io/z-note/)** · **[Download Z Note v2.8.0 Portable ZIP](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.8.0-With-Icon.zip)**
 
 ## Download and start
 
-1. Download **Z-Note-v2.7.0-With-Icon.zip** and choose **Extract All**. Do not run the app from inside the ZIP.
+1. Download **Z-Note-v2.8.0-With-Icon.zip** and choose **Extract All**. Do not run the app from inside the ZIP.
 2. Save the extracted **Z Note** folder wherever you want on your PC.
 3. On Windows, double-click **Z Note.exe** (the blue Z icon). It opens your own Chrome or Edge browser in a dedicated window and enables background Keep Awake and automatic app updates. **Open Z Note.cmd** remains an alternative. You can also open **Z Note.html** directly, with visible-window Keep Awake and manual app updates.
 4. In the first-run dialog, click **Choose source folder** and select that extracted **Z Note** folder. Allow the browser to save files. The app creates a **Z Note notebook** subfolder for your pages and pictures. To reconnect notes from another PC, use **Open existing notebook…** and select **Z Note notebook** itself or its parent folder.
@@ -58,6 +60,10 @@ The **Category** dropdown suggests categories already used on active expense pag
 
 Attach one or more **PDF, PNG, JPG or WebP** receipts or invoices to each expense, up to **10 MB per file**. Click a receipt name to download it. Receipts are saved with the notebook and included in backups and folder sync; they do not appear in the Snips gallery. Save or cancel any open expense editor before making a backup.
 
+**Add expense** and **Edit expense** offer **Add start and end dates** for hotel stays, bookings or services. Both dates are optional together; the end must be on or after the start. The saved range appears below the expense title. The original **Date** still determines which budget period includes the full amount; booking costs are not split across days. Untick the option to remove the range. Dates are included in Undo/Redo, search, backups and folder sync. Use v2.8.0 or later on each PC to view and edit these dates.
+
+To customize the top-left logo, open **Style & data → Style → Sidebar logo** and choose a PNG, JPG or WebP image up to 5 MB. Use **Reset to Z** to restore the original. The logo is saved on this device and included in backups; the sidebar footer still shows Z Note and its installed version.
+
 Use **Ctrl+Z** to undo saved budget changes, or **Ctrl+Y / Ctrl+Shift+Z** to redo. The same shortcuts work for task actions on lists and the main Tasks page, including completion, priorities and moves between lists. On Mac, use Command instead of Ctrl. While typing in a field, undo applies to that text. Page history lasts for the current open view and resets when you reopen it or sync replaces its data; it is not a substitute for backups.
 
 **Use v2.6.1 or later on each PC for the new period controls and saved-category suggestions.** Budget pages and receipts require **v2.6.0 or later** before syncing or restoring a backup; earlier versions cannot read these pages, and their backup importer can omit them. Keep a backup when upgrading. Large receipt collections also make backups larger; if the Windows updater's recovery-backup limit is reached, it offers the manual update route.
@@ -86,6 +92,8 @@ A one-time folder copy moves the notebook but does not carry later changes. Z No
 
 You can choose browser storage instead. Those notes belong to that browser profile and are not automatically included when you copy the app folder. Clearing browser data can remove them. Download a backup from **Style & data → Sync & backup** and restore it on the other PC.
 
+In v2.8.0, a replacement restore checks required note/board photos and budget receipts before changing existing notes. Missing or unreadable assets stop the restore. Intentionally deleted-photo placeholders are accepted when their deletion record is still present; missing photos without that evidence need a complete backup from the original notebook. New backups preserve image modification times, and merging uses newer page and image revisions while keeping local data on ties. Older backups cannot recover timestamps that their original export omitted.
+
 The local app and the previously hosted app use separate browser storage. To transfer notes from the hosted version, download a backup there and restore it in your local copy, or reconnect the same notebook folder.
 
 ## Updating
@@ -99,11 +107,11 @@ Click **Check for updates** in the sidebar, or open **Style & data → Updates**
 3. Copy the application files from its **Z Note** folder into your original **Z Note** app folder, replacing matching program files. Keep **Z Note notebook** and all backups. Do not delete the original folder.
 4. Reopen through your existing shortcut or **Open Z Note.cmd**, using the same location and browser profile. Check that your notes and source-folder settings are present.
 
-This migration ZIP keeps the existing launcher. For a new installation with the blue **Z Note.exe** icon and current features, use the full [v2.7.0 portable download](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.7.0-With-Icon.zip). Use the [new download page](https://zwe-e-e.github.io/z-note/); the old GitHub Pages address does not redirect.
+This migration ZIP keeps the existing launcher. For a new installation with the blue **Z Note.exe** icon and current features, use the full [v2.8.0 portable download](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.8.0-With-Icon.zip). Use the [new download page](https://zwe-e-e.github.io/z-note/); the old GitHub Pages address does not redirect.
 
 **From v2.5.0 onward**, open **Z Note.exe** or **Open Z Note.cmd** on Windows and use **Check for updates → Install update automatically** for later releases from the new repository. Close other Z Note windows and keep this window open while it works. Z Note saves a recovery backup, shows its path, verifies the download, updates application files in place, and reloads. Your notes, pictures, source-folder connection and display settings stay in place.
 
-The **v2.7.0 automatic update includes the icon launcher and AI connection panel**. Its 38 core application files match the full portable download. The optional Codex installer and plugin are included only in the full 49-file portable ZIP. If you open the HTML directly, save a backup and use the manual copy steps above with the full v2.7.0 ZIP, keeping the original app location, notebook and backups.
+The **v2.8.0 automatic update includes the icon launcher and AI connection panel**. Its 38 core application files match the full portable download. The optional Codex installer and plugin are included only in the full 49-file portable ZIP. If you open the HTML directly, save a backup and use the manual copy steps above with the full v2.8.0 ZIP, keeping the original app location, notebook and backups.
 
 Automatic installation requires working browser storage and the Windows launcher. If the result cannot be confirmed, follow the instruction to close and reopen the launcher so recovery can finish. Keep the recovery backup until you have checked your notebook. The manual copy steps above also remain available when opening the HTML directly or when the launcher cannot connect.
 
@@ -139,7 +147,7 @@ Keep the downloaded Z Note app open and explicitly connect it on each launch. Yo
 
 See the [AI connection setup guide](integrations/z-note-mcp/README.md). The local plugin requires Codex for Windows and standalone Node.js 22 or later. Downloading Z Note does not install the plugin or connect any notebooks. ChatGPT web needs a separately configured authenticated MCP connection or Secure MCP Tunnel and the applicable account/workspace permissions; the local Codex installer does not connect the ChatGPT website.
 
-The v2.7.0 full portable package includes **Install Z Note for Codex.cmd**. It checks prerequisites, asks before installing, and copies the plugin to this Windows user's Local AppData folder. Users who receive automatic app updates can extract the full ZIP separately to run this optional installer, then continue opening their updated Z Note app from its usual location. Setup does not select or connect any notebook for them.
+The v2.8.0 full portable package includes **Install Z Note for Codex.cmd**. It checks prerequisites, asks before installing, and copies the plugin to this Windows user's Local AppData folder. Users who receive automatic app updates can extract the full ZIP separately to run this optional installer, then continue opening their updated Z Note app from its usual location. Setup does not select or connect any notebook for them.
 
 ## License and support
 
@@ -201,7 +209,7 @@ powershell -NoProfile -File tests/test-package-compatibility.ps1 -Preview
 
 Preview ZIPs are written to `.public-release/codex-preview` and are not public releases. The full package has 49 files, including the installer and nine explicitly allowed marketplace files. The automatic-update ZIP keeps the existing 38-file format for older Windows helpers. Both contain identical core application files; the browser AI modules are bundled into the existing `app/js/main.js` path. Do not substitute the expanded full ZIP for the automatic-update asset. The compatibility check uses the actual helper from the published v2.6.3 ZIP and does not install an update. Installer tests use isolated mock programs and do not change the current Codex profile.
 
-For v2.7.0, build the 49-file full portable ZIP with `-WithCodex`, then publish an identical versioned copy as `downloads/Z-Note-v2.7.0-With-Icon.zip` for the download page. `-UpdateAsset` builds the separate 38-file `downloads/Z-Note-v2.7.0-Portable.zip` for automatic updates. Verify identical core application bytes across these two packages and attach both versioned ZIPs and their `SHA256SUMS` file to the GitHub release. The full ZIP has additional installer files and therefore a different archive hash. Existing v2.5.0 and later helpers accept the 38-file updater package, including the launcher. Retain `-LegacyUpdater` only for explicitly required older-format packaging, and keep the earlier v2.5.0 migration asset available for installed v2.4.2 and older clients, which cannot automatically follow the repository-owner change.
+For v2.8.0, build the 49-file full portable ZIP with `-WithCodex`, then publish an identical versioned copy as `downloads/Z-Note-v2.8.0-With-Icon.zip` for the download page. `-UpdateAsset` builds the separate 38-file `downloads/Z-Note-v2.8.0-Portable.zip` for automatic updates. Verify identical core application bytes across these two packages and attach both versioned ZIPs and their `SHA256SUMS` file to the GitHub release. The full ZIP has additional installer files and therefore a different archive hash. Existing v2.5.0 and later helpers accept the 38-file updater package, including the launcher. Retain `-LegacyUpdater` only for explicitly required older-format packaging, and keep the earlier v2.5.0 migration asset available for installed v2.4.2 and older clients, which cannot automatically follow the repository-owner change.
 
 GitHub Pages publishes the `main` branch, repository root. Rebuild the ZIP whenever application files change so the download matches the source.
 

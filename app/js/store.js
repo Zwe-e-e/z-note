@@ -23,6 +23,7 @@
       v: 1,
       style: { paper: 'cream', pattern: 'dots', ink: 'blue', head: 'hand', body: 'serif', size: 'm', width: 'normal' },
       name: '',
+      sidebarLogo: '',
       expanded: {},
       sidebarCollapsed: false,
       taskLayout: 'list', // one-column list until a user chooses priority columns

@@ -1,5 +1,16 @@
 # Z Note release history
 
+## v2.8.0 — 2026-12-03
+
+- Add optional **start and end dates** to individual expenses for hotel stays, bookings and services. Show the saved range below the expense title and preserve it through editing, Undo/Redo, search, backups and folder sync. The original expense **Date** still determines which reporting period includes the full amount; costs are not split across the booking dates.
+- Let users customize the top-left sidebar logo in **Style & data → Style → Sidebar logo**, with a reset to the original Z. Keep the Z Note name and installed version visible in the sidebar footer. The chosen logo is saved on this device and included in backups.
+- Validate required note and board photos, including legacy image blocks and trashed pages, before replacing a notebook from a backup. Corrupt or missing required assets stop the restore before existing notes are changed. Intentionally deleted-photo placeholders remain supported when the backup retains their deletion record; budget receipts remain required.
+- Preserve photo modification timestamps in new backups. Restore and merge choose newer image revisions, keeping older or tied copies from replacing newer local bytes. Older backups without this metadata use the available creation timestamp; timestamps already omitted by an older export cannot be recovered.
+- Merge newer favourite and notebook-move changes even when the note text has not changed. Page revision comparisons use modification time, then the legacy updated or creation time, and keep local data on ties.
+- Reject duplicate asset IDs and incompatible photo/receipt replacements before committing a restore. Keep the existing Windows update package layout and optional Codex installer workflow.
+
+Regression checks cover invalid-restore preservation, backup followed by folder sync, expense date editing and Undo/Redo, and receipt preservation. Desktop and narrow-screen expense dialogs were checked with synthetic data. This is the desktop release; Android and iPhone previews are not included in its portable download.
+
 ## v2.7.0 — 2026-11-30
 
 - Add an optional **AI connection** panel and local MCP integration for searching selected notebooks, reading notes, and creating or updating tasks in permitted lists. Access starts only after the user explicitly connects Z Note and chooses permissions on that PC.

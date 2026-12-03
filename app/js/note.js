@@ -222,6 +222,7 @@
     const els = new Map();
     const sel = new Set();
     let selAnchor = null, selFocus = null, lastId = null, mouseDown = false, dragFrom = null, alive = true;
+    let composing = false, handledInput = '';
 
     const blocksEl = h('div.blocks', { tabindex: '-1' });
     const tailEl = h('div.blocks-tail');
@@ -963,6 +964,9 @@
     }
 
     function onKeyDown(e) {
+      handledInput = '';
+      // Android keyboards may report keyCode 229 instead of a meaningful key.
+      if (e.isComposing || composing || e.keyCode === 229) return;
       const mod = e.ctrlKey || e.metaKey;
       if (sel.size) { blockSelKey(e, mod); return; }
       const te = e.target.closest ? e.target.closest('.blk-text') : null;
@@ -995,15 +999,16 @@
         }
         e.preventDefault();
         if (e.shiftKey) { document.execCommand('insertLineBreak'); return; }
+        handledInput = { type: 'insertParagraph', at: Date.now() };
         enter(b, te);
         return;
       }
       if (k === 'Backspace') {
-        if (collapsed && C.atStart(te)) { e.preventDefault(); backspaceAtStart(b, te); }
+        if (collapsed && C.atStart(te)) { e.preventDefault(); handledInput = { type: 'deleteContentBackward', at: Date.now() }; backspaceAtStart(b, te); }
         return;
       }
       if (k === 'Delete') {
-        if (collapsed && C.atEnd(te)) { e.preventDefault(); deleteAtEnd(b, te); }
+        if (collapsed && C.atEnd(te)) { e.preventDefault(); handledInput = { type: 'deleteContentForward', at: Date.now() }; deleteAtEnd(b, te); }
         return;
       }
       if (k === 'Tab') {
@@ -1051,8 +1056,27 @@
 
     /* ----- typing ----- */
     function onBeforeInput(e) {
+      if (e.defaultPrevented || e.isComposing || composing || e.cancelable === false) return;
+      // A cancelled hardware-key edit normally has no beforeinput. Some IMEs
+      // send both; consume that second event rather than splitting twice.
+      if (handledInput && handledInput.type === e.inputType && Date.now() - handledInput.at < 100) { handledInput = ''; e.preventDefault(); return; }
+      handledInput = '';
       if (e.inputType === 'historyUndo') { e.preventDefault(); undo(); return; }
       if (e.inputType === 'historyRedo') { e.preventDefault(); redo(); return; }
+      const te = e.target.closest ? e.target.closest('.blk-text') : null;
+      const b = te && blockOfText(te);
+      if (b) {
+        if (e.inputType === 'insertParagraph' && b.t !== 'code') {
+          e.preventDefault(); enter(b, te); return;
+        }
+        const selection = window.getSelection();
+        if (selection && selection.isCollapsed && e.inputType === 'deleteContentBackward' && C.atStart(te)) {
+          e.preventDefault(); backspaceAtStart(b, te); return;
+        }
+        if (selection && selection.isCollapsed && e.inputType === 'deleteContentForward' && C.atEnd(te)) {
+          e.preventDefault(); deleteAtEnd(b, te); return;
+        }
+      }
       if (!typing) { typing = true; if (hi >= 0) hist[hi].caret = caretState(); }
     }
     function onInput(e) {
@@ -1283,6 +1307,10 @@
 
     /* ----- wire up ----- */
     blocksEl.addEventListener('keydown', onKeyDown);
+    blocksEl.addEventListener('keyup', () => { handledInput = ''; });
+    blocksEl.addEventListener('pointerdown', () => { handledInput = ''; });
+    blocksEl.addEventListener('compositionstart', () => { composing = true; handledInput = ''; });
+    blocksEl.addEventListener('compositionend', () => { composing = false; });
     blocksEl.addEventListener('beforeinput', onBeforeInput);
     blocksEl.addEventListener('input', onInput);
     blocksEl.addEventListener('paste', onPaste);

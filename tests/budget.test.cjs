@@ -641,3 +641,142 @@ test('a new expense starts with an unfiltered category field and an omitted cate
   fillExpense(h); h.submit(); await view.prepareExport(); await Promise.resolve();
   assert.equal(h.originalPage.content.expenses[0].category, 'Other');
 });
+
+function expenseRangeToggle(h, enabled) {
+  const toggle = h.modals[0].el.all().find(el => el.tagName === 'INPUT' && el.attributes.type === 'checkbox');
+  assert.ok(toggle, 'expense editor offers optional start and end dates');
+  assert.match(toggle.parent.textContent, /Add start and end dates/);
+  if (enabled !== undefined) { toggle.checked = enabled; toggle.fire('change'); }
+  return toggle;
+}
+function hiddenInEditor(node) {
+  for (let el = node; el; el = el.parent) if (el.hidden) return true;
+  return false;
+}
+
+test('expense date-range normalization preserves old expenses and valid booking dates without changing input', () => {
+  const b = logic(), legacy = expense('legacy', 1200), before = JSON.stringify(legacy);
+  const old = b.normalizeContent(content([legacy])).expenses[0];
+  assert.equal(Object.hasOwn(old, 'startDate'), false); assert.equal(Object.hasOwn(old, 'endDate'), false);
+  assert.equal(JSON.stringify(legacy), before);
+  for (const [startDate, endDate] of [['2026-11-28', '2026-12-02'], ['2028-02-29', '2028-02-29']]) {
+    const row = expense('hotel', 1200, { startDate, endDate, custom: 'keep', attachments: ['receipt'] });
+    const input = content([row]), inputBefore = JSON.stringify(input);
+    assert.deepEqual(plain(b.normalizeContent(input).expenses[0]), row);
+    assert.equal(JSON.stringify(input), inputBefore);
+  }
+  const cleared = b.normalizeContent(content([expense('empty', 100, { startDate: '', endDate: '' })])).expenses[0];
+  assert.equal(Object.hasOwn(cleared, 'startDate'), false); assert.equal(Object.hasOwn(cleared, 'endDate'), false);
+});
+
+test('partial, reversed, impossible and malformed expense booking dates are rejected on import', () => {
+  const b = logic();
+  const ranges = [
+    { startDate: '2026-11-28' }, { endDate: '2026-12-02' },
+    { startDate: '2026-11-28', endDate: '' }, { startDate: '', endDate: '2026-12-02' },
+    { startDate: '2026-12-02', endDate: '2026-11-28' },
+    { startDate: '2026-02-29', endDate: '2026-03-02' },
+    { startDate: '2026-11-28', endDate: '2026-11-31' },
+    { startDate: null, endDate: null }, { startDate: 20261128, endDate: 20261202 },
+    { startDate: ['2026-11-28'], endDate: ['2026-12-02'] }
+  ];
+  for (const range of ranges) assert.throws(() => b.normalizeContent(content([expense('hotel', 1200, range)])), undefined, JSON.stringify(range));
+});
+
+test('booking dates do not redistribute an expense across months, weeks, years or project budgets', () => {
+  const b = logic(), data = content([expense('hotel', 12000, { date: '2026-11-25', startDate: '2026-12-30', endDate: '2027-01-03' })]);
+  assert.equal(b.monthlySummary(data, '2026-11').spent, 12000);
+  assert.equal(b.monthlySummary(data, '2026-12').spent, 0);
+  assert.equal(b.periodSummary(data, { type: 'weekly', date: '2026-11-25' }).spent, 12000);
+  assert.equal(b.periodSummary(data, { type: 'weekly', date: '2026-12-30' }).spent, 0);
+  assert.equal(b.periodSummary(data, { type: 'yearly', year: '2027' }).spent, 0);
+  assert.equal(b.periodSummary(data, { type: 'project', start: '2026-11-25', end: '2026-11-25' }).spent, 12000);
+  assert.equal(b.periodSummary(data, { type: 'project', start: '2026-12-01', end: '2027-01-31' }).spent, 0);
+});
+
+test('new expenses keep booking dates optional and do not store hidden date values', async () => {
+  const h = harness(), view = h.mount(); h.button(h.host, 'Add expense').fire('click');
+  assert.equal(!!expenseRangeToggle(h).checked, false);
+  assert.equal(h.field('Start date').disabled, true); assert.equal(h.field('End date').disabled, true);
+  assert.equal(hiddenInEditor(h.field('Start date')), true); assert.equal(hiddenInEditor(h.field('End date')), true);
+  // A previously entered draft must not become active merely because fields still hold it.
+  h.field('Start date').value = '2026-11-28'; h.field('End date').value = '2026-12-02';
+  fillExpense(h); h.submit(); await view.prepareExport();
+  const saved = h.originalPage.content.expenses[0];
+  assert.equal(Object.hasOwn(saved, 'startDate'), false); assert.equal(Object.hasOwn(saved, 'endDate'), false);
+  assert.equal(saved.date, '2026-11-25');
+});
+
+test('adding a hotel expense saves and displays its booking range with the existing expense date and receipt', async () => {
+  const h = harness(), view = h.mount(); h.button(h.host, 'Add expense').fire('click');
+  fillExpense(h, { description: 'Hotel deposit', amount: '120.00' }); expenseRangeToggle(h, true);
+  assert.equal(h.field('Start date').disabled, false); assert.equal(h.field('End date').disabled, false);
+  assert.equal(hiddenInEditor(h.field('Start date')), false); assert.equal(hiddenInEditor(h.field('End date')), false);
+  h.field('Start date').value = '2026-11-28'; h.field('End date').value = '2026-12-02';
+  h.modals[0].el.all().find(el => el.attributes.type === 'file').files = [{ name: 'booking.pdf', type: 'application/pdf' }];
+  h.submit(); await view.prepareExport(); await Promise.resolve();
+  const saved = h.originalPage.content.expenses[0];
+  assert.equal(saved.startDate, '2026-11-28'); assert.equal(saved.endDate, '2026-12-02');
+  assert.equal(saved.date, '2026-11-25'); assert.equal(saved.amount, 12000); assert.equal(saved.attachments.length, 1);
+  assert.equal(h.blobs.get(saved.attachments[0]).name, 'booking.pdf');
+  const visibleDates = h.host.all().filter(el => el.tagName === 'TIME').map(el => el.attributes.datetime);
+  assert.ok(visibleDates.includes('2026-11-28')); assert.ok(visibleDates.includes('2026-12-02'));
+  assert.ok(visibleDates.includes('2026-11-25'));
+  assert.equal(h.ZN.budget.monthlySummary(h.originalPage.content, '2026-11').spent, 12000);
+});
+
+test('invalid booking ranges cannot upload receipts or save a partial expense', async () => {
+  for (const [start, end] of [['', '2026-12-02'], ['2026-11-28', ''], ['2026-12-02', '2026-11-28'], ['2026-02-29', '2026-03-02']]) {
+    const h = harness(content([expense('Keep', 100)])), view = h.mount(), before = JSON.stringify(h.originalPage.content);
+    let uploads = 0; h.ZN.store.addAttachment = async () => { uploads++; return { id: 'should-not-save' }; };
+    h.button(h.host, 'Add expense').fire('click'); fillExpense(h); expenseRangeToggle(h, true);
+    h.field('Start date').value = start; h.field('End date').value = end;
+    h.modals[0].el.all().find(el => el.attributes.type === 'file').files = [{ name: 'receipt.pdf' }];
+    h.submit(); await assert.rejects(view.prepareExport()); await Promise.resolve();
+    assert.equal(uploads, 0); assert.deepEqual(h.touched, []); assert.equal(JSON.stringify(h.originalPage.content), before);
+    assert.equal(h.modals.length, 1, 'invalid dates keep the editor open for correction');
+    h.button(h.modals[0].el, 'Cancel').fire('click'); view.unmount();
+  }
+});
+
+test('editing an existing booking preloads dates and preserves receipt, notes and unknown metadata', async () => {
+  const original = expense('hotel', 12000, { startDate: '2026-11-28', endDate: '2026-12-02', note: 'Booking ABC\nKeep details', attachments: ['receipt'], bookingReference: 'ABC' });
+  const h = harness(content([original])), view = h.mount(); h.blobs.set('receipt', { id: 'receipt', name: 'booking.pdf' });
+  h.button(h.host, 'Edit').fire('click'); assert.equal(expenseRangeToggle(h).checked, true);
+  assert.equal(h.field('Start date').value, '2026-11-28'); assert.equal(h.field('End date').value, '2026-12-02');
+  h.field('End date').value = '2026-12-03'; h.submit(); await view.prepareExport(); await Promise.resolve();
+  assert.deepEqual(plain(h.originalPage.content.expenses[0]), { ...original, endDate: '2026-12-03' });
+  await h.press(); assert.deepEqual(plain(h.originalPage.content.expenses[0]), original);
+  await h.press({ key: 'y' }); assert.deepEqual(plain(h.originalPage.content.expenses[0]), { ...original, endDate: '2026-12-03' });
+  assert.equal(h.blobs.has('receipt'), true);
+});
+
+test('removing booking dates keeps the expense intact and undo restores the range', async () => {
+  const original = expense('hotel', 12000, { startDate: '2026-11-28', endDate: '2026-12-02', note: 'Keep reservation reference' });
+  const h = harness(content([original])), view = h.mount(); h.button(h.host, 'Edit').fire('click');
+  expenseRangeToggle(h, false);
+  assert.equal(h.field('Start date').disabled, true); assert.equal(h.field('End date').disabled, true);
+  h.submit(); await view.prepareExport(); await Promise.resolve();
+  const expected = { ...original }; delete expected.startDate; delete expected.endDate;
+  assert.deepEqual(plain(h.originalPage.content.expenses[0]), expected);
+  await h.press(); assert.deepEqual(plain(h.originalPage.content.expenses[0]), original);
+  await h.press({ key: 'y' }); assert.deepEqual(plain(h.originalPage.content.expenses[0]), expected);
+});
+
+test('same-day bookings save and cancelling date edits preserves the original expense', async () => {
+  const h = harness(), view = h.mount(); h.button(h.host, 'Add expense').fire('click'); fillExpense(h);
+  expenseRangeToggle(h, true); h.field('Start date').value = '2026-11-28'; h.field('End date').value = '2026-11-28';
+  h.submit(); await view.prepareExport(); await Promise.resolve();
+  assert.equal(h.originalPage.content.expenses[0].startDate, h.originalPage.content.expenses[0].endDate);
+  const before = JSON.stringify(h.originalPage.content), count = h.touched.length;
+  h.button(h.host, 'Edit').fire('click'); h.field('End date').value = '2026-12-05';
+  h.button(h.modals[0].el, 'Cancel').fire('click'); await view.prepareExport();
+  assert.equal(JSON.stringify(h.originalPage.content), before); assert.equal(h.touched.length, count);
+});
+
+test('expense search text includes booking dates and remains compatible with undated legacy ranges', () => {
+  const b = logic(), data = content([expense('hotel', 12000, { startDate: '2026-12-30', endDate: '2027-01-03' }), expense('legacy', 100)]);
+  const text = b.textOf({ content: data });
+  assert.match(text, /2026-12-30/); assert.match(text, /2027-01-03/); assert.match(text, /2026-11-25/);
+  assert.match(text, /legacy/); assert.doesNotMatch(text, /undefined|null/);
+});
