@@ -1,15 +1,38 @@
 Z NOTE - PORTABLE BROWSER APP
-Version 2.7.0 - released 30 November 2026
+Version 2.8.0 - released 3 December 2026
 Check your installed version at the bottom of the sidebar or in Style & data.
 Use "Check for updates" in the sidebar or Style & data > Updates.
 
-NEW IN 2.7.0 - OPTIONAL CODEX SETUP
+NEW IN 2.8.0 - BOOKING DATES, YOUR LOGO AND BACKUP FIXES
+In Add expense or Edit expense, tick "Add start and end dates" for hotel stays,
+bookings or services. Choose both dates; the end must be on or after the start.
+The range appears below the expense title and stays with its receipts through
+Undo/Redo, search, backups and folder sync. The original Date still decides
+which budget period includes the full amount. Costs are not split across days.
+Untick the option to remove the range. Use v2.8.0 or later on each PC to view
+and edit booking dates.
+
+Choose your top-left logo in Style & data > Style > Sidebar logo. PNG, JPG and
+WebP images up to 5 MB are supported; Reset to Z restores the original mark.
+The choice is saved on this device and included in backups. Z Note and the
+installed version remain visible at the bottom of the sidebar.
+
+Backup restore now checks required note/board photos before replacing notes.
+Missing or unreadable photos stop the restore and keep the existing notebook.
+Intentional deleted-photo placeholders need their saved deletion record;
+budget receipts remain required. New backups preserve photo modification
+times so older synced bytes cannot replace a newer restored image. Merge also
+keeps newer favourites and notebook moves and rejects duplicate asset IDs or
+incompatible photo/receipt replacements before committing changes.
+Old backups cannot recover modification timestamps that were already omitted.
+
+INCLUDED SINCE 2.7.0 - OPTIONAL CODEX SETUP
 Search selected notebooks, update permitted tasks, and record completed work
 when you ask in a Codex chat. The full portable ZIP includes the installer.
 Normal note-taking needs no Codex installation or AI account.
 
 Already using automatic updates? The automatic update package contains only
-the core app. Download the full v2.7.0 portable ZIP to get
+the core app. Download the full v2.8.0 portable ZIP to get
 the optional Codex installer. You can extract it into a separate folder just
 to run the installer. Continue opening your updated Z Note app from its
 usual location to keep using your notes and source-folder settings.
@@ -258,11 +281,11 @@ Z Note windows and keep this window open while it works. Z Note saves a recovery
 backup, shows its path, verifies the download and updates the application files
 in place. Notes, pictures, source-folder settings and display settings are kept.
 
-The v2.7.0 automatic update includes the icon launcher and AI connection panel.
+The v2.8.0 automatic update includes the icon launcher and AI connection panel.
 Its 38 core application files match the full portable download. The optional
 Codex installer is included only in the full 49-file portable ZIP.
 For direct HTML use, save a backup and use the manual copy steps above with
-the full v2.7.0 ZIP, keeping the original app location, notebook and backups.
+the full v2.8.0 ZIP, keeping the original app location, notebook and backups.
 
 Keep the recovery backup until you have checked your notes. If the update
 result cannot be confirmed, follow the instruction to close and reopen the
