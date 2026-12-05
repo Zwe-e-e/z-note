@@ -1,0 +1,12 @@
+ZNote/www/
+ZNote/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+build/
+DerivedData/
+*.xcarchive
+*.ipa
+*.p12
+*.mobileprovision
+*.provisionprofile
+xcuserdata/
+*.xcuserstate
+.DS_Store
