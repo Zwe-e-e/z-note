@@ -28,25 +28,9 @@ mkdir -p "$OUT"
 
 # Render the existing Z Note icon at Apple's required opaque 1024 px size.
 # This is a packaging resize, not a different icon or user-supplied picture.
-xcrun swift - "$ROOT/app/img/icon.png" "$ROOT/ios/ZNote/Assets.xcassets/AppIcon.appiconset/AppIcon.png" <<'SWIFT'
-import AppKit
-let input = CommandLine.arguments[1], output = CommandLine.arguments[2]
-guard let image = NSImage(contentsOfFile: input),
-      let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
-                                   bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false,
-                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-      let context = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Cannot prepare the app icon.") }
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = context
-NSColor.white.setFill()
-NSRect(x: 0, y: 0, width: 1024, height: 1024).fill()
-context.imageInterpolation = .high
-image.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024), from: .zero, operation: .sourceOver, fraction: 1)
-context.flushGraphics()
-NSGraphicsContext.restoreGraphicsState()
-guard let png = bitmap.representation(using: .png, properties: [:]) else { fatalError("Cannot encode the app icon.") }
-try png.write(to: URL(fileURLWithPath: output), options: .atomic)
-SWIFT
+ICON="$ROOT/ios/ZNote/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+xcrun swift "$ROOT/scripts/prepare-ios-icon.swift" "$ROOT/app/img/icon.png" "$ICON" 2>&1 | tee "$OUT/build-icon.log"
+node "$ROOT/scripts/validate-ios-icon.cjs" "$ICON" 2>&1 | tee -a "$OUT/build-icon.log"
 
 verify_built_assets() {
   local app="$1"
