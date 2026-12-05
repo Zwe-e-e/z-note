@@ -1,0 +1,124 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+
+/* Begin PBXBuildFile section */
+        A10000000000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001; };
+        A10000000000000000000002 /* ZNoteViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002; };
+        A10000000000000000000003 /* BundledAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003; };
+        A10000000000000000000004 /* NativeError.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004; };
+        A10000000000000000000005 /* OneDriveClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005; };
+        A10000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006; };
+        A10000000000000000000007 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007; };
+        A10000000000000000000008 /* www in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008; };
+        A10000000000000000000011 /* SimulatorSmoke.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+        B10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+        B10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZNoteViewController.swift; sourceTree = "<group>"; };
+        B10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledAssets.swift; sourceTree = "<group>"; };
+        B10000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeError.swift; sourceTree = "<group>"; };
+        B10000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneDriveClient.swift; sourceTree = "<group>"; };
+        B10000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+        B10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+        B10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = folder; path = www; sourceTree = "<group>"; };
+        B10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        B10000000000000000000010 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Z Note.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+        B10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatorSmoke.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+        C10000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+        D10000000000000000000001 = {isa = PBXGroup; children = (D10000000000000000000002, D10000000000000000000003); sourceTree = "<group>"; };
+        D10000000000000000000002 = {isa = PBXGroup; children = (
+            B10000000000000000000001, B10000000000000000000002,
+            B10000000000000000000003, B10000000000000000000004,
+            B10000000000000000000005, B10000000000000000000006,
+            B10000000000000000000007, B10000000000000000000008,
+            B10000000000000000000009, B10000000000000000000011
+        ); path = ZNote; sourceTree = "<group>"; };
+        D10000000000000000000003 = {isa = PBXGroup; children = (B10000000000000000000010); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+        E10000000000000000000001 = {isa = PBXNativeTarget; buildConfigurationList = F10000000000000000000002;
+            buildPhases = (C10000000000000000000002, C10000000000000000000001, C10000000000000000000003);
+            buildRules = (); dependencies = (); name = ZNote; productName = "Z Note";
+            productReference = B10000000000000000000010; productType = "com.apple.product-type.application";
+        };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+        E10000000000000000000002 = {isa = PBXProject; attributes = {
+            BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600;
+            TargetAttributes = {E10000000000000000000001 = {CreatedOnToolsVersion = 16.0; };};
+        }; buildConfigurationList = F10000000000000000000001; compatibilityVersion = "Xcode 14.0";
+            developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base);
+            mainGroup = D10000000000000000000001; productRefGroup = D10000000000000000000003;
+            projectDirPath = ""; projectRoot = ""; targets = (E10000000000000000000001);
+        };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+        C10000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647;
+            files = (A10000000000000000000006, A10000000000000000000007, A10000000000000000000008);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+        C10000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647;
+            files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000011);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+        F20000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
+            ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES;
+            GCC_C_LANGUAGE_STANDARD = gnu17; GCC_OPTIMIZATION_LEVEL = 0; DEBUG_INFORMATION_FORMAT = dwarf;
+            IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos;
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+        }; name = Debug; };
+        F20000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {
+            ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES;
+            GCC_C_LANGUAGE_STANDARD = gnu17; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+            IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos;
+            SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; VALIDATE_PRODUCT = YES;
+        }; name = Release; };
+        F20000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {
+            ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 3; ENABLE_USER_SCRIPT_SANDBOXING = YES;
+            GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = ZNote/Info.plist;
+            LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+            MARKETING_VERSION = 2.8.0; PRODUCT_BUNDLE_IDENTIFIER = io.github.zweeee.znote.ios;
+            PRODUCT_NAME = "Z Note"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SUPPORTS_MACCATALYST = NO; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+            SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";
+        }; name = Debug; };
+        F20000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {
+            ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic;
+            CURRENT_PROJECT_VERSION = 3; ENABLE_USER_SCRIPT_SANDBOXING = YES;
+            GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = ZNote/Info.plist;
+            LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+            MARKETING_VERSION = 2.8.0; PRODUCT_BUNDLE_IDENTIFIER = io.github.zweeee.znote.ios;
+            PRODUCT_NAME = "Z Note"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SUPPORTS_MACCATALYST = NO; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+            SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";
+        }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+        F10000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (F20000000000000000000001, F20000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        F10000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (F20000000000000000000003, F20000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+    };
+    rootObject = E10000000000000000000002;
+}
