@@ -10,6 +10,8 @@ on:
       - 'Z Note.html'
       - 'tests/**'
       - 'scripts/*ios*'
+      - 'scripts/sign-and-upload-testflight.sh'
+      - '.github/workflows/ios-testflight.yml'
       - '.github/workflows/ios-preview.yml'
 
 permissions:
