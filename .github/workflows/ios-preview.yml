@@ -1,0 +1,78 @@
+name: iOS preview validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mobile-preview/**']
+    paths:
+      - 'ios/**'
+      - 'app/**'
+      - 'Z Note.html'
+      - 'tests/**'
+      - 'scripts/*ios*'
+      - '.github/workflows/ios-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator-build:
+    name: Validate unsigned iPhone simulator and device builds
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      ZNOTE_IOS_BUILD_DIR: ${{ runner.temp }}/znote-ios-build
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check shared app, mobile bridge, backup fixes and packaged assets
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs'), cp = require('node:child_process');
+          const files = fs.readdirSync('tests').filter(name => name.endsWith('.test.cjs') && name !== 'native-awake.test.cjs').sort().map(name => 'tests/' + name);
+          const result = cp.spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+          if (result.error) throw result.error;
+          process.exit(result.status ?? 1);
+          NODE
+
+      - name: Report Xcode and simulator runtime
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo 'The runner must provide Xcode 26.3 at the configured DEVELOPER_DIR.' >&2; exit 1; }
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Compile with Xcode for the simulator
+        run: bash scripts/build-ios.sh simulator
+
+      - name: Verify real WKWebView storage and backup restore across relaunch
+        run: bash scripts/test-ios-simulator.sh
+
+      - name: Compile unsigned Release build for iPhone
+        run: bash scripts/build-ios.sh device
+
+      - name: Retain build logs and synthetic simulator results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-preview-validation-logs
+          path: |
+            ${{ runner.temp }}/znote-ios-build/build-*.log
+            ${{ runner.temp }}/znote-ios-build/smoke/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # No signing material is read and no app is exported or uploaded to Apple.
+      # A simulator application is not an installable iPhone package.
