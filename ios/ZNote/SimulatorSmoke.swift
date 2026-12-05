@@ -15,7 +15,7 @@ enum SimulatorSmoke {
         guard ["write", "restore", "verify"].contains(phase),
               run.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil,
               BundledAssets.isLocal(web.url) else { return }
-        web.callAsyncJavaScript(probe, arguments: ["phase": phase, "run": run], in: nil, contentWorld: .page) { result in
+        web.callAsyncJavaScript(probe, arguments: ["phase": phase, "run": run], in: nil, in: .page) { result in
             var report: [String: Any] = ["phase": phase, "run": run, "ok": false]
             switch result {
             case .success(let value):

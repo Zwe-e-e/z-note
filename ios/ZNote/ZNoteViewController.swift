@@ -262,7 +262,7 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
               let text = String(data: data, encoding: .utf8) else { return }
         // Arguments are encoded by WebKit, never interpolated as executable JS.
         web.callAsyncJavaScript("window.ZNoteIOS && window.ZNoteIOS.onmessage && window.ZNoteIOS.onmessage({data: response});",
-                                arguments: ["response": text], in: nil, contentWorld: .page, completionHandler: nil)
+                                arguments: ["response": text], in: nil, in: .page, completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
