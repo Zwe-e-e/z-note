@@ -1,0 +1,376 @@
+/* Shared mobile UI and file handles. Native hosts enforce origin and selected-folder access. */
+(function () {
+  'use strict';
+  const ZN = window.ZN, U = ZN.util, h = U.h, config = window.ZNoteMobileConfig;
+  const bridge = config && config.bridge;
+  const platform = config && config.platform, platformName = platform === 'ios' ? 'iPhone' : 'Android';
+  if (!bridge || typeof bridge.postMessage !== 'function' || !['android', 'ios'].includes(platform)) return;
+  const pending = new Map(), CHUNK = 196608, MAX_FILE = 100 * 1024 * 1024;
+  let sequence = 0;
+  function request(method, args, timeout) {
+    return new Promise((resolve, reject) => {
+      const id = platform + (++sequence);
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new DOMException('The operation did not finish. Check your connection and try again.', 'TimeoutError'));
+      }, timeout || 180000);
+      pending.set(id, { resolve, reject, timer });
+      try { bridge.postMessage(JSON.stringify({ id, method, args: args || {} })); }
+      catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
+    });
+  }
+  bridge.onmessage = event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch (_) { return; }
+    const work = pending.get(message.id);
+    if (!work) return;
+    clearTimeout(work.timer); pending.delete(message.id);
+    if (message.ok) work.resolve(message.result);
+    else work.reject(new DOMException(message.error && message.error.message || 'The operation failed.', message.error && message.error.name || 'OperationError'));
+  };
+  const bytes64 = bytes => {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(binary);
+  };
+  const from64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  const filename = name => {
+    if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[\\/\u0000-\u001f]/.test(name)) throw new TypeError('Invalid folder or file name.');
+    return name;
+  };
+  const pathArgs = handle => ({ treeId: handle.treeId, path: handle.path.slice() });
+  class MobileHandle {
+    constructor(value) {
+      this.mobileHandle = true;
+      this.platform = platform;
+      if (platform === 'android') this.androidHandle = true;
+      this.treeId = value.treeId;
+      this.path = (value.path || []).slice();
+      this.kind = value.kind;
+      this.name = value.name;
+      this.displayPath = value.displayPath || '';
+    }
+    async queryPermission() { return (await request('drive.status')).connected ? 'granted' : 'prompt'; }
+    async requestPermission() { await accountDialog(); return this.queryPermission(); }
+    async isSameEntry(other) {
+      return !!other && isHandle(other) && other.treeId === this.treeId && JSON.stringify(other.path) === JSON.stringify(this.path);
+    }
+    async getDirectoryHandle(name, options) {
+      const args = { treeId: this.treeId, path: this.path.concat(filename(name)) };
+      let info;
+      try { info = await request('drive.stat', args); }
+      catch (error) {
+        if (error.name !== 'NotFoundError' || !options || !options.create) throw error;
+        info = await request('drive.mkdir', Object.assign(pathArgs(this), { name }));
+      }
+      if (info.kind !== 'directory') throw new DOMException('That entry is not a folder.', 'TypeMismatchError');
+      return new MobileHandle(Object.assign({}, info, args));
+    }
+    async getFileHandle(name, options) {
+      const args = { treeId: this.treeId, path: this.path.concat(filename(name)) };
+      let info;
+      try { info = await request('drive.stat', args); }
+      catch (error) {
+        if (error.name !== 'NotFoundError' || !options || !options.create) throw error;
+        info = { name, kind: 'file' }; // Native writes create it only on close.
+      }
+      if (info.kind !== 'file') throw new DOMException('That entry is not a file.', 'TypeMismatchError');
+      return new MobileHandle(Object.assign({}, info, args));
+    }
+    async *entries() {
+      const result = await request('drive.list', pathArgs(this));
+      for (const entry of result.entries) {
+        const item = new MobileHandle(Object.assign({}, entry, { treeId: this.treeId, path: this.path.concat(entry.name) }));
+        yield [item.name, item];
+      }
+    }
+    async removeEntry(name) { await request('drive.remove', { treeId: this.treeId, path: this.path.concat(filename(name)) }); }
+    async getFile() {
+      const chunks = []; let offset = 0, info;
+      do {
+        info = await request('drive.read', Object.assign(pathArgs(this), { offset, length: CHUNK, etag: info && info.etag }));
+        if (info.size > MAX_FILE) throw new DOMException('This file exceeds the mobile preview’s 100 MB limit.', 'QuotaExceededError');
+        const chunk = from64(info.base64 || ''); chunks.push(chunk);
+        if (!info.eof && (!chunk.length || info.nextOffset !== offset + chunk.length)) throw new Error('The file could not be read completely.');
+        offset += chunk.length;
+      } while (!info.eof);
+      if (offset !== info.size) throw new Error('The file changed while it was being read. Sync again.');
+      return new File(chunks, this.name, { type: info.mime || '', lastModified: info.lastModified || 0 });
+    }
+    async createWritable() {
+      let blob = null, closed = false;
+      return {
+        write: async value => {
+          if (closed) throw new DOMException('This file writer is closed.', 'InvalidStateError');
+          blob = value instanceof Blob ? value : new Blob([value]);
+          if (blob.size > MAX_FILE) throw new DOMException('This file exceeds the mobile preview’s 100 MB limit.', 'QuotaExceededError');
+        },
+        close: async () => {
+          if (closed || !blob) throw new DOMException('No file data is ready to save.', 'InvalidStateError');
+          closed = true;
+          const write = await request('drive.writeBegin', Object.assign(pathArgs(this), { size: blob.size }));
+          try {
+            for (let offset = 0; offset < blob.size; offset += CHUNK) {
+              await request('drive.writeChunk', { writeId: write.writeId, offset, base64: bytes64(new Uint8Array(await blob.slice(offset, offset + CHUNK).arrayBuffer())) });
+            }
+            await request('drive.writeCommit', { writeId: write.writeId });
+          } catch (error) {
+            await request('drive.writeAbort', { writeId: write.writeId }).catch(() => {});
+            throw error;
+          }
+        }
+      };
+    }
+  }
+  function isHandle(value) {
+    return !!value && ((value.mobileHandle === true && value.platform === platform) ||
+      (platform === 'android' && value.androidHandle === true && !value.platform));
+  }
+  function restoreHandle(value) {
+    if (!isHandle(value) || typeof value.treeId !== 'string' || !Array.isArray(value.path) || !['directory', 'file'].includes(value.kind)) return null;
+    value.path.forEach(filename);
+    return new MobileHandle(value);
+  }
+  const failText = error => error && error.message || 'The operation could not finish.';
+  let accountPanel = null;
+  async function accountDialog() {
+    if (accountPanel) return accountPanel;
+    accountPanel = new Promise((resolve, reject) => {
+      let dialog, timer, finished = false, busy = false, editing = false;
+      const status = h('p.set-note', { role: 'status' });
+      const clientId = h('input.input', { type: 'text', placeholder: 'Application (client) ID', autocomplete: 'off', spellcheck: false, 'aria-label': 'Microsoft application client ID' });
+      const configuration = h('div.set-group',
+        h('p.set-note', 'This preview needs Z Note’s Microsoft application ID once. Use the public Application (client) ID, never a client secret.'), clientId,
+        h('p.set-note', 'The registration must allow personal and organization accounts and use this mobile redirect: ' + config.redirectURI));
+      async function refresh() {
+        if (finished) return;
+        try {
+          const state = await request('drive.status');
+          if (state.connected) { finished = true; clearTimeout(timer); dialog.close(); resolve(state); return; }
+          configuration.hidden = state.configured && !editing;
+          if (!clientId.value && state.clientId) clientId.value = state.clientId;
+          status.textContent = state.error || (state.authPending ? 'Finish signing in with Microsoft in your browser, then return here.' : 'Sign in to choose your existing OneDrive notebook.');
+          signIn.disabled = busy || state.authPending;
+          if (state.authPending) timer = setTimeout(refresh, 1500);
+        } catch (error) { status.textContent = failText(error); signIn.disabled = false; }
+      }
+      const signIn = h('button.btn.primary', { type: 'button', onclick: async () => {
+        if (busy) return;
+        busy = true; signIn.disabled = true;
+        try {
+          const current = await request('drive.status');
+          if (!current.configured || editing) await request('drive.configure', { clientId: clientId.value.trim() });
+          await request('drive.signIn');
+        } catch (error) { status.textContent = failText(error); busy = false; signIn.disabled = false; return; }
+        busy = false; refresh();
+      } }, 'Sign in with Microsoft');
+      dialog = ZN.ui.modal({ title: 'Connect OneDrive', width: 560, body: [
+        h('p.modal-text', 'Choose the same Microsoft account and notebook folder that your PC uses. Your password is entered only on Microsoft’s sign-in page.'),
+        configuration, status, signIn,
+        h('button.btn.quiet', { type: 'button', onclick: () => { editing = true; configuration.hidden = false; clientId.focus(); } }, 'Change Microsoft app setup'),
+        h('p.set-note', 'Work accounts may require your organization’s approval. Your notes stay on this phone if you cancel.')
+      ], onClose: () => {
+        clearTimeout(timer);
+        if (!finished) { finished = true; request('drive.cancelSignIn').catch(() => {}); reject(new DOMException('OneDrive sign-in cancelled.', 'AbortError')); }
+      } });
+      refresh();
+    });
+    try { return await accountPanel; } finally { accountPanel = null; }
+  }
+
+  async function chooseFolder(options) {
+    if (!(await request('drive.status')).connected) await accountDialog();
+    return new Promise((resolve, reject) => {
+      let dialog, finished = false, busy = false, current = null, history = [];
+      const location = h('p.set-note', 'OneDrive'), list = h('div.mobile-folders'), status = h('p.set-note', { role: 'status' });
+      const up = h('button.btn.sm', { type: 'button', onclick: () => { if (!busy && history.length) { current = history.pop(); load(); } } }, 'Up one folder');
+      const choose = h('button.btn.primary', { type: 'button', disabled: true, onclick: async () => {
+        if (busy || !current) return;
+        busy = true; choose.disabled = true;
+        try {
+          const selected = await request('drive.select', { driveId: current.driveId, itemId: current.itemId });
+          const result = restoreHandle(selected);
+          if (!result) throw new Error('This folder could not be selected.');
+          finished = true; dialog.close(); resolve(result);
+        } catch (error) { status.textContent = failText(error); }
+        finally { busy = false; choose.disabled = !current; }
+      } }, 'Use this folder');
+      async function load() {
+        busy = true; choose.disabled = true; up.disabled = true; status.textContent = 'Loading folders…'; U.clear(list);
+        try {
+          const result = await request('drive.list', current ? { driveId: current.driveId, itemId: current.itemId } : {});
+          location.textContent = 'OneDrive / ' + history.concat(current || []).filter(Boolean).map(x => x.name).join(' / ');
+          for (const item of result.entries.filter(x => x.kind === 'directory')) list.append(h('button.btn.mobile-folder', { type: 'button', onclick: () => {
+            if (busy) return;
+            history.push(current); current = item; load();
+          } }, ZN.icon('folder', 18), item.name));
+          status.textContent = list.childElementCount ? 'Open Z Note notebook or the folder containing it, then choose Use this folder.' : 'No subfolders here. You can select this folder to create a notebook.';
+        } catch (error) { status.textContent = failText(error); }
+        finally { busy = false; choose.disabled = !current; up.disabled = !history.length; }
+      }
+      dialog = ZN.ui.modal({ title: 'Choose OneDrive notebook', width: 560, body: [location, up, list, status, choose], onClose: () => {
+        if (!finished) { finished = true; reject(new DOMException('No notebook selected.', 'AbortError')); }
+      } });
+      load();
+    });
+  }
+  window.showDirectoryPicker = chooseFolder;
+
+  async function saveFile(blob, name) {
+    const write = await request('export.begin', { name, mime: blob.type || 'application/octet-stream', size: blob.size });
+    try {
+      for (let offset = 0; offset < blob.size; offset += CHUNK) {
+        await request('export.chunk', { writeId: write.writeId, offset, base64: bytes64(new Uint8Array(await blob.slice(offset, offset + CHUNK).arrayBuffer())) });
+      }
+      await request('export.finish', { writeId: write.writeId }, 600000);
+    } catch (error) { await request('export.abort', { writeId: write.writeId }).catch(() => {}); throw error; }
+  }
+
+  function sourceInfo() {
+    const sync = ZN.sync, handle = sync && sync.dir;
+    return { connected: !!handle, folderName: handle ? handle.name : '', fullPath: !!handle, direct: !!(sync && sync.direct),
+      parentPath: handle && handle.displayPath || '',
+      notebookPath: handle ? (handle.displayPath || 'OneDrive / ' + handle.name) + (sync.direct ? '' : ' / Z Note notebook') : 'Stored on this phone' };
+  }
+  function sourcePanel() {
+    const path = h('p.source-folder-value'), status = h('p.set-note', { role: 'status' });
+    const panel = h('div.set-group', h('b', 'OneDrive notebook location'), path,
+      h('p.set-note', 'On your PC, open the same folder inside OneDrive. Sync the PC and wait for OneDrive before syncing this phone. Work on one device at a time.'), status);
+    const paint = () => { path.textContent = sourceInfo().notebookPath; status.textContent = ZN.sync.dir ? ZN.sync.statusText() : 'Connect OneDrive to sync with your PC.'; };
+    paint(); const off = ZN.store.on('sync', () => { if (panel.isConnected) paint(); else off(); });
+    return panel;
+  }
+  function sourceDialog() {
+    let dialog;
+    const status = h('p.set-note', { role: 'status' });
+    const run = fn => async e => {
+      e.currentTarget.disabled = true;
+      try { await fn(); } catch (error) { if (error.name !== 'AbortError') status.textContent = failText(error); }
+      finally { if (e.target.isConnected) e.target.disabled = false; }
+    };
+    dialog = ZN.ui.modal({ title: 'OneDrive & this phone', width: 560, body: [sourcePanel(),
+      h('div.set-actions',
+        h('button.btn.primary', { type: 'button', onclick: run(async () => { if (await ZN.sync.openExisting()) dialog.close(); }) }, 'Open existing notebook…'),
+        h('button.btn', { type: 'button', onclick: run(() => ZN.sync.now()) }, 'Sync now'),
+        h('button.btn', { type: 'button', onclick: run(() => request('app.copyText', { text: sourceInfo().notebookPath })) }, 'Copy location')),
+      h('button.btn.quiet', { type: 'button', onclick: run(async () => {
+        await ZN.sync.unlink(); await request('drive.signOut'); status.textContent = 'Signed out. Your notes remain on this phone.';
+      }) }, 'Disconnect OneDrive'), status], buttons: [{ label: 'Done', primary: true }] });
+  }
+  function installSourceUI() {
+    let control;
+    const paint = () => {
+      if (control) control.querySelector('.source-folder-value').textContent = sourceInfo().notebookPath;
+      ZN.store.emit('sourcefolder');
+    };
+    ZN.sourceFolder = {
+      init: async () => { ZN.store.on('sync', paint); paint(); }, refresh: async () => paint(), info: sourceInfo,
+      pathPanel: sourcePanel, open: sourceDialog,
+      button: () => {
+        if (!control) control = h('button.source-folder', { type: 'button', onclick: sourceDialog }, ZN.icon('folder', 16),
+          h('span.source-folder-text', h('span.source-folder-label', 'Source folder'), h('span.source-folder-value', sourceInfo().notebookPath)));
+        return control;
+      }
+    };
+  }
+  function installSetup() {
+    ZN.setup = { init: async () => {
+      if (ZN.sync.dir || await ZN.db.get('meta', platform + 'Setup')) return;
+      let dialog;
+      const status = h('p.set-note', { role: 'status' });
+      dialog = ZN.ui.modal({ title: 'Welcome to Z Note for ' + platformName, width: 540, body: [
+        h('p.modal-text', 'Your notes work offline on this phone. Connect OneDrive to open the same notebook you use on your PC.'),
+        h('p.set-note', 'On your PC, sync Z Note first and wait for OneDrive to finish uploading.'), status
+      ], buttons: [
+        { label: 'Open OneDrive notebook', primary: true, onClick: () => {
+          ZN.sync.openExisting().then(async ok => { if (ok) { await ZN.db.put('meta', true, platform + 'Setup'); dialog.close(); } })
+            .catch(error => { if (error.name !== 'AbortError') status.textContent = failText(error); }); return false;
+        } },
+        { label: 'Use this phone for now', onClick: () => { ZN.db.put('meta', true, platform + 'Setup').catch(() => {}); } }
+      ] });
+    } };
+  }
+  function installAwake() {
+    let enabled = false, pending = false, button;
+    const paint = () => {
+      if (!button) return;
+      button.classList.toggle('on', enabled); button.disabled = pending;
+      button.setAttribute('aria-pressed', String(enabled));
+      button.textContent = enabled ? 'Awake on' : 'Keep awake';
+    };
+    const set = async value => {
+      pending = true; paint();
+      try { enabled = (await request('awake.set', { enabled: value })).enabled; }
+      catch (error) { ZN.ui.toast(failText(error), { error: true }); }
+      finally { pending = false; paint(); }
+    };
+    ZN.awake = { init() {}, start: () => set(true), stop: () => set(false), state: () => ({ enabled, active: enabled && !document.hidden, pending, supported: true, mode: platform }),
+      button() {
+        if (!button) button = h('button.btn.sm.awake-toggle', { type: 'button', title: 'Keep the screen on while Z Note is visible', onclick: () => set(!enabled) });
+        paint(); return button;
+      }
+    };
+  }
+  function prepare() {
+    document.documentElement.classList.add('mobile-app', platform + '-app');
+    ZN.ai = null; // Windows-local Codex bridge is not part of these mobile previews.
+    U.download = (blob, name) => {
+      const work = saveFile(blob, name);
+      work.catch(error => { if (error.name !== 'AbortError') ZN.ui.toast(failText(error), { error: true }); });
+      return work;
+    };
+    installSourceUI(); installSetup(); installAwake();
+    ZN.sync.pane = () => h('div.set-group', sourcePanel(),
+      h('button.btn', { type: 'button', onclick: sourceDialog }, 'Manage OneDrive connection'),
+      h('p.set-note', 'Changes sync while Z Note is open. If the same page is edited on two devices before syncing, the newer page wins. Sync before switching devices.'));
+    const playStore = platform === 'android' && ZN.android.distribution === 'google-play';
+    const updatePane = () => h('div.settings',
+      h('p.modal-text', 'Z Note for ' + platformName + ' ' + ZN.version),
+      h('p.set-note', playStore ? 'Install updates through Google Play using the same Google account. Keep Z Note installed to preserve your notes. For a test version, use the Google account invited to the test.' : platform === 'ios' ? 'This is an iPhone preview. Install updates through the same TestFlight or App Store app to keep your notes. Do not delete Z Note to update it. Keep a backup before moving between preview and public releases.' : 'This is an Android preview. Install future APKs over this app to keep your notes. Do not uninstall it to update. Preview builds and public releases may use different signing keys; keep a backup before moving between them.'),
+      h('button.btn', { type: 'button', onclick: () => request('app.openExternal', { url: playStore ? 'https://play.google.com/store/apps/details?id=io.github.zweeee.znote' : 'https://github.com/Zwe-e-e/z-note/releases' }) }, playStore ? 'Open Google Play' : 'Open Z Note releases'));
+    ZN.updates.pane = updatePane; ZN.updates.open = () => ZN.settings.open('updates');
+    const oldSnip = ZN.snip;
+    if (oldSnip) {
+      const pick = () => {
+        const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: () => {
+          const file = input.files && input.files[0]; if (file) oldSnip.fromBlob(file);
+        } }); input.click();
+      };
+      oldSnip.menu = pick; oldSnip.start = pick;
+    }
+    document.addEventListener('click', event => {
+      const link = event.target.closest && event.target.closest('a[href]');
+      if (!link) return;
+      const url = link.href;
+      if (link.hasAttribute('download') && /^(data:|blob:)/.test(url)) {
+        event.preventDefault(); fetch(url).then(r => r.blob()).then(blob => U.download(blob, link.download || 'Z Note image.png')).catch(() => {});
+      } else if (/^https?:/.test(url) && !url.startsWith(location.origin + '/')) {
+        event.preventDefault(); request('app.openExternal', { url }).catch(() => {});
+      }
+    }, true);
+  }
+  function back() {
+    if (document.querySelector('.menu,.pop')) { ZN.ui.closeMenu(); return true; }
+    const dialogs = document.querySelectorAll('.modal');
+    if (dialogs.length) {
+      const close = dialogs[dialogs.length - 1].querySelector('[aria-label="Close"]');
+      if (close) { close.click(); return true; }
+    }
+    const donation = document.querySelector('dialog[open]');
+    if (donation) { donation.close(); return true; }
+    if (ZN.shell.closeMobileSidebar && ZN.shell.closeMobileSidebar()) return true;
+    if (location.hash && location.hash !== '#/home') { ZN.go('home'); return true; }
+    return false;
+  }
+  async function background() {
+    try {
+      const view = ZN.shell && ZN.shell.view();
+      if (view && view.prepareExport) await view.prepareExport();
+    } catch (_) { /* In-progress forms stay open when returning to the activity. */ }
+    try { await ZN.store.checkpoint(); } catch (_) { /* Keep the current activity and its unsaved editor state. */ }
+  }
+  ZN.mobile = { platform, distribution: platform === 'android' && config.distribution === 'google-play' ? 'google-play' : 'preview', request, restoreHandle, prepare, background, back, saveFile };
+  // Preserve existing Android native callers and stored handles.
+  if (platform === 'android') ZN.android = ZN.mobile;
+  else ZN.ios = ZN.mobile;
+})();
