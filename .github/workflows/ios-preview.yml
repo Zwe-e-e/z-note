@@ -25,7 +25,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     env:
-      ZNOTE_IOS_BUILD_DIR: ${{ runner.temp }}/znote-ios-build
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Check out reviewed source
@@ -37,6 +36,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      - name: Set temporary iOS build directory
+        run: echo "ZNOTE_IOS_BUILD_DIR=$RUNNER_TEMP/znote-ios-build" >> "$GITHUB_ENV"
 
       - name: Check shared app, mobile bridge, backup fixes and packaged assets
         run: |
