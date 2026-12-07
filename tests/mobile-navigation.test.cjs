@@ -81,3 +81,22 @@ test('the iPhone bridge enables the phone drawer without an Android namespace', 
   assert.equal(h.state.closeMobileSidebar(), true);
   assert.deepEqual(h.writes, []);
 });
+
+test('phone top bars omit keep-awake while desktop keeps it and connected phones retain Sync', () => {
+  const renderer = source.slice(source.indexOf('  function renderTopbar()'), source.indexOf('  function showSave('));
+  for (const platform of ['ios', 'android', 'desktop']) {
+    const calls = [];
+    const node = (tag, ...children) => ({ tag, children, append(...items) { this.children.push(...items); } });
+    const state = { h: node, U: { clear(el) { el.children = []; }, frame: fn => fn },
+      appEl: { classList: { contains: () => false } }, topEl: node('top'), saveEl: null,
+      route: { name: 'home' }, ROUTES: { home: { icon: 'home', title: 'Home' } },
+      S: { hasUnsaved: () => false }, document: {},
+      ZN: { icon: () => node('svg'),
+        awake: { button() { calls.push('awake'); return node('awake'); } },
+        sync: { dir: {}, chip() { calls.push('sync'); return node('sync'); } } }
+    };
+    if (platform !== 'desktop') state.ZN.mobile = { platform };
+    vm.runInNewContext(renderer + '\nrenderTopbar();', state);
+    assert.deepEqual(calls, platform === 'desktop' ? ['sync', 'awake'] : ['sync']);
+  }
+});

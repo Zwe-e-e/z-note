@@ -225,6 +225,221 @@ test('wrong existing-folder selection writes no files or remembered connection',
   assert.equal(h.sync.dir, null);
 });
 
+function observeWrites(parent, options = {}) {
+  const writes = [], visited = new WeakSet();
+  function watch(dir, prefix) {
+    if (visited.has(dir)) return;
+    visited.add(dir);
+    const getDirectory = dir.getDirectoryHandle.bind(dir), getFile = dir.getFileHandle.bind(dir);
+    dir.getDirectoryHandle = async (...args) => {
+      const child = await getDirectory(...args); watch(child, prefix + child.name + '/'); return child;
+    };
+    dir.getFileHandle = async (...args) => {
+      const file = await getFile(...args);
+      if (!file.observed) {
+        file.observed = true;
+        const createWritable = file.createWritable.bind(file);
+        file.createWritable = async () => {
+          const writer = await createWritable(), close = writer.close.bind(writer);
+          writer.close = async () => {
+            if (options.beforeClose) await options.beforeClose(prefix + file.name);
+            if (options.fail && options.fail(prefix + file.name)) throw new Error('Upload interrupted');
+            await close(); writes.push(prefix + file.name);
+          };
+          return writer;
+        };
+      }
+      return file;
+    };
+  }
+  watch(parent, '');
+  return writes;
+}
+
+test('phone-first creation uploads notes, photos, receipts and deletions, then another device opens and syncs it', async () => {
+  const parent = new Dir('My phone notebook'), writes = observeWrites(parent);
+  const pages = illustratedPages().concat({ ...page('budget1', 'Trip expenses'), type: 'budget',
+    content: { expenses: [{ id: 'expense1', amount: 100, attachments: ['receipt1'] }] } });
+  const images = [
+    { id: 'photo1', blob: new Blob(['original-photo'], { type: 'image/png' }), mime: 'image/png', kind: 'image', created: 100, mod: 900 },
+    { id: 'receipt1', blob: new Blob(['%PDF-synthetic-receipt'], { type: 'application/pdf' }), mime: 'application/pdf', kind: 'attachment', name: 'Hotel.pdf', created: 110, mod: 950 }
+  ];
+  const phone = harness({ pages, images });
+  phone.ZN.budget = { attachmentIds: p => p.content.expenses.flatMap(expense => expense.attachments || []) };
+  phone.S.settings.tomb['p:deleted1'] = Date.now();
+  const originalPages = JSON.stringify([...phone.pages]), originalTomb = { ...phone.S.settings.tomb };
+  assert.equal(await phone.sync.createNotebook(parent), true);
+  const root = await parent.getDirectoryHandle('Z Note notebook');
+  assert.equal(phone.sync.dir, parent);
+  assert.equal(phone.sync.direct, false);
+  assert.equal(phone.sync.state, 'ready');
+  assert.equal(phone.meta.get('syncLocation').handle, parent);
+  assert.equal(JSON.stringify([...phone.pages]), originalPages);
+  assert.deepEqual(phone.S.settings.tomb, originalTomb);
+  assert.deepEqual(phone.mutations, [], 'initial upload never applies a remote snapshot to local data');
+  assert.equal(phone.prompts.length, 0);
+  assert.ok(writes.indexOf('Z Note notebook/images/receipt1.pdf') < writes.indexOf('Z Note notebook/pages/budget1.json'));
+  assert.ok(writes.indexOf('Z Note notebook/images/photo1.json') < writes.indexOf('Z Note notebook/pages/note1.json'));
+  assert.equal((await root.getDirectoryHandle('deleted')).children.size, 1);
+  const photoMeta = JSON.parse(await (await (await (await root.getDirectoryHandle('images')).getFileHandle('photo1.json')).getFile()).text());
+  assert.equal(photoMeta.mod, 900);
+
+  const pc = harness();
+  pc.ZN.budget = phone.ZN.budget;
+  pc.S.attachmentInfo = async blob => ({ mime: blob.type, size: blob.size });
+  await pc.sync.attach(parent, { existing: true });
+  assert.equal(pc.pages.get('note1').content.blocks[0].html, pages[1].content.blocks[0].html);
+  assert.equal(await pc.images.get('photo1').blob.text(), 'original-photo');
+  assert.equal(await pc.images.get('receipt1').blob.text(), '%PDF-synthetic-receipt');
+  assert.equal(pc.images.get('receipt1').name, 'Hotel.pdf');
+  pc.pages.set('note1', { ...pc.pages.get('note1'), title: 'Edited on PC', mod: 40000 });
+  assert.equal(await pc.sync.now(), true);
+  phone.S.attachmentInfo = pc.S.attachmentInfo;
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(phone.pages.get('note1').title, 'Edited on PC');
+});
+
+test('creating a direct named notebook keeps starter notes and avoids nested notebook folders', async () => {
+  const root = new Dir('Z Note notebook'), h = harness({ pages: [page('seed1', 'Starter', 1000)], seedAt: 1000 });
+  assert.equal(await h.sync.createNotebook(root), true);
+  assert.equal(h.sync.direct, true);
+  assert.equal(root.children.has('Z Note notebook'), false);
+  assert.equal((await diskPage(root, 'seed1')).title, 'Starter');
+  assert.equal(h.pages.get('seed1').title, 'Starter');
+  assert.deepEqual(h.mutations, []);
+});
+
+test('new creation refuses any nonempty folder and preserves the previous notebook connection', async () => {
+  const old = new Dir('Old'); await notebook(old, [page('local1', 'Keep my note')]);
+  const h = harness(); await h.sync.attach(old, { existing: true });
+  const before = JSON.stringify([...h.pages]), publications = h.mutations.length;
+  for (const target of [new Dir('Existing file'), new Dir('Existing notebook')]) {
+    if (target.name === 'Existing file') target.children.set('important.txt', new FileHandle('important.txt', 'Keep this file'));
+    else await notebook(target, [page('remote1', 'Keep remote')]);
+    const writes = observeWrites(target);
+    await assert.rejects(h.sync.createNotebook(target), /no longer empty/);
+    assert.deepEqual(writes, []);
+    assert.equal(h.sync.dir, old);
+    assert.equal(h.meta.get('syncLocation').handle, old);
+    assert.equal(JSON.stringify([...h.pages]), before);
+    assert.equal(h.mutations.length, publications);
+  }
+});
+
+test('denied or cancelled creation cannot change local data or the remembered connection', async () => {
+  const target = new Dir('Denied'); target.permission = 'denied';
+  const h = harness({ pages: [page('local1', 'Keep my note')] });
+  await assert.rejects(h.sync.createNotebook(null), /Choose a new folder/);
+  await assert.rejects(h.sync.createNotebook(target), /not allowed/);
+  assert.equal(h.pages.get('local1').title, 'Keep my note');
+  assert.equal(target.children.size, 0);
+  assert.equal(h.meta.size, 0);
+  assert.equal(h.sync.dir, null);
+});
+
+test('missing local assets fail before creating cloud files and retain existing deleted-image placeholders', async () => {
+  const target = new Dir('New'), h = harness({ pages: illustratedPages() });
+  await assert.rejects(h.sync.createNotebook(target), /picture or receipt.*missing/i);
+  assert.equal(target.children.size, 0);
+  assert.equal(h.meta.size, 0);
+  assert.equal(h.pages.size, 3);
+  h.S.settings.tomb['i:photo1'] = Date.now();
+  assert.equal(await h.sync.createNotebook(target), true);
+  assert.equal(h.pages.get('note1').content.blocks[1].src, 'photo1');
+});
+
+test('failed first upload leaves local data and the previous connection intact and permits a fresh retry', async () => {
+  const old = new Dir('Old'); await notebook(old, [page('oldnote1', 'Old connection')]);
+  const h = harness(); await h.sync.attach(old, { existing: true });
+  for (const pg of illustratedPages()) h.pages.set(pg.id, pg);
+  h.images.set('photo1', { id: 'photo1', blob: new Blob(['photo']), mime: 'image/png', kind: 'image', created: 100, mod: 900 });
+  const beforePages = JSON.stringify([...h.pages]), beforeTomb = { ...h.S.settings.tomb }, beforeAt = h.sync.lastAt;
+  const target = new Dir('Interrupted'); observeWrites(target, { fail: name => name.endsWith('photo1.json') });
+  await assert.rejects(h.sync.createNotebook(target), /Upload interrupted/);
+  assert.equal(JSON.stringify([...h.pages]), beforePages);
+  assert.deepEqual(h.S.settings.tomb, beforeTomb);
+  assert.equal(await h.images.get('photo1').blob.text(), 'photo');
+  assert.equal(h.sync.dir, old);
+  assert.equal(h.meta.get('syncLocation').handle, old);
+  assert.equal(h.sync.lastAt, beforeAt);
+  const partial = await target.getDirectoryHandle('Z Note notebook');
+  assert.equal((await partial.getDirectoryHandle('images')).children.has('photo1.png'), true, 'partial upload is preserved for recovery');
+  assert.equal((await partial.getDirectoryHandle('pages')).children.size, 0, 'no page refers to a partially uploaded asset');
+  await assert.rejects(h.sync.createNotebook(target), /no longer empty/);
+  const retry = new Dir('Fresh retry');
+  assert.equal(await h.sync.createNotebook(retry), true);
+  assert.equal(h.sync.dir, retry);
+  assert.equal(JSON.stringify([...h.pages]), beforePages);
+});
+
+test('failed connection metadata save leaves a recoverable cloud copy without changing the previous connection', async () => {
+  const old = new Dir('Old'); await notebook(old, [page('local1', 'Keep local')]);
+  const options = {}, h = harness(options); await h.sync.attach(old, { existing: true });
+  const before = JSON.stringify([...h.pages]), beforeAt = h.sync.lastAt;
+  options.failMeta = true;
+  const target = new Dir('New');
+  await assert.rejects(h.sync.createNotebook(target), /Storage full/);
+  assert.equal(h.sync.dir, old);
+  assert.equal(h.meta.get('syncLocation').handle, old);
+  assert.equal(h.sync.lastAt, beforeAt);
+  assert.equal(JSON.stringify([...h.pages]), before);
+  assert.equal((await diskPage(await target.getDirectoryHandle('Z Note notebook'), 'local1')).title, 'Keep local');
+});
+
+test('creation detects a file appearing after preflight instead of replacing it', async () => {
+  const target = new Dir('Race'), h = harness({ pages: [page('local1', 'My note')] });
+  const getDirectory = target.getDirectoryHandle.bind(target);
+  target.getDirectoryHandle = async (...args) => {
+    const root = await getDirectory(...args), getChild = root.getDirectoryHandle.bind(root);
+    root.getDirectoryHandle = async (...childArgs) => {
+      const child = await getChild(...childArgs);
+      if (childArgs[0] === 'pages') child.children.set('local1.json', new FileHandle('local1.json', 'Other device data'));
+      return child;
+    };
+    return root;
+  };
+  await assert.rejects(h.sync.createNotebook(target), /no longer empty/);
+  const root = await getDirectory('Z Note notebook');
+  assert.equal(await (await (await (await root.getDirectoryHandle('pages')).getFileHandle('local1.json')).getFile()).text(), 'Other device data');
+  assert.equal(h.pages.get('local1').title, 'My note');
+  assert.equal(h.sync.dir, null);
+});
+
+test('notes edited during initial creation remain local and upload on the next round', async () => {
+  const gate = deferred(), target = new Dir('New');
+  observeWrites(target, { beforeClose: () => gate.promise });
+  const h = harness({ pages: [page('local1', 'Initial text')] });
+  const creating = h.sync.createNotebook(target); await settle();
+  assert.equal(h.meta.size, 0, 'no connection is stored while upload is pending');
+  assert.equal(h.sync.dir, null);
+  h.pages.set('local1', page('local1', 'Edited while uploading', 40000));
+  gate.resolve(); await creating;
+  const root = await target.getDirectoryHandle('Z Note notebook');
+  assert.equal(h.pages.get('local1').title, 'Edited while uploading');
+  assert.equal((await diskPage(root, 'local1')).title, 'Initial text');
+  assert.equal(h.timers.size > 0, true, 'a follow-up sync is scheduled');
+  assert.equal(await h.sync.now(), true);
+  assert.equal((await diskPage(root, 'local1')).title, 'Edited while uploading');
+});
+
+test('creation waits for active sync and honours updater pause without writing new files', async () => {
+  const old = new Dir('Old'), root = await notebook(old, [page('local1', 'Stored')]);
+  const h = harness(); await h.sync.attach(old, { existing: true });
+  const gate = deferred(); (await root.getDirectoryHandle('pages')).wait = gate.promise;
+  const running = h.sync.run(); await settle();
+  const target = new Dir('New'), creating = h.sync.createNotebook(target); await settle();
+  assert.equal(target.children.size, 0);
+  assert.equal(h.sync.dir, old);
+  gate.resolve(); await running; await creating;
+  assert.equal(h.sync.dir, target);
+  await h.sync.pause();
+  const pausedTarget = new Dir('Paused');
+  await assert.rejects(h.sync.createNotebook(pausedTarget), /update is in progress/);
+  assert.equal(pausedTarget.children.size, 0);
+  assert.equal(h.sync.dir, target);
+  h.sync.resume();
+});
+
 test('denied folder access preserves the previous connection', async () => {
   const parent = new Dir('Shared'), denied = new Dir('Denied');
   await notebook(parent, [page('note1', 'Keep')]);
