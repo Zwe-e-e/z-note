@@ -57,7 +57,7 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
             self.expected = expected; self.itemID = itemID; self.size = size
         }
     }
-    private struct HTTPFailure: Error { let status: Int }
+    private typealias HTTPFailure = OneDriveHTTPFailure
 
     private let anchor: () -> ASPresentationAnchor?
     private let installationID: String
@@ -138,6 +138,7 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
                 switch method {
                 case "drive.list": return try await list(args)
                 case "drive.select": return try await select(args)
+                case "drive.createNotebook": return try await createNotebook(args)
                 case "drive.stat": return try await stat(args)
                 case "drive.mkdir": return try await mkdir(args)
                 case "drive.read": return try await read(args)
@@ -216,12 +217,23 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         let session = ASWebAuthenticationSession(url: url.url!, callbackURLScheme: "io.github.zweeee.znote.ios") { [weak self] callback, error in
             Task { @MainActor [weak self] in
                 guard let self, self.authID == id, !self.closed else { return }
-                if error != nil || callback == nil {
-                    self.cancelSignIn(); self.authError = "Microsoft sign-in was cancelled. Your local notes are unchanged."; return
+                if let error {
+                    self.cancelSignIn()
+                    if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                        self.authError = "Microsoft sign-in was cancelled. Your local notes are unchanged."
+                    } else {
+                        self.authError = "The system sign-in window could not return to Z Note. Start sign-in again. (callback_session)"
+                    }
+                    return
+                }
+                guard let callback else {
+                    self.cancelSignIn()
+                    self.authError = "The system sign-in window returned no response. Start sign-in again. (callback_missing)"
+                    return
                 }
                 self.authTask = Task { @MainActor [weak self] in
                     guard let self else { return }
-                    await self.finishSignIn(callback!, id: id, state: state, verifier: verifier, client: requestedClient)
+                    await self.finishSignIn(callback, id: id, state: state, verifier: verifier, client: requestedClient)
                 }
             }
         }
@@ -241,6 +253,7 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
     private func finishSignIn(_ callback: URL, id: UUID, state: String, verifier: String, client: String) async {
         await acquire()
         defer { release() }
+        var stage = OneDriveAuthDiagnostics.Stage.callback
         do {
             guard authID == id, clientID == client, !closed, !Task.isCancelled else { return }
             guard let began = authStarted, Date().timeIntervalSince(began) < 900,
@@ -251,27 +264,39 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
             }
             let query = parts.queryItems ?? []
             guard query.filter({ $0.name == "state" }).count == 1,
-                  query.first(where: { $0.name == "state" })?.value == state,
-                  !query.contains(where: { $0.name == "error" }),
-                  query.filter({ $0.name == "code" }).count == 1,
+                  query.first(where: { $0.name == "state" })?.value == state else {
+                throw fail("NotAllowedError", "Microsoft returned an invalid sign-in response.")
+            }
+            if query.contains(where: { $0.name == "error" }) {
+                var diagnostic: [String: Any] = [:]
+                for name in ["error", "error_description"] where query.filter({ $0.name == name }).count == 1 {
+                    diagnostic[name] = query.first(where: { $0.name == name })?.value
+                }
+                throw OneDriveAuthDiagnostics.failure(status: 400, payload: diagnostic)
+            }
+            guard query.filter({ $0.name == "code" }).count == 1,
                   let code = query.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
                 throw fail("NotAllowedError", "Microsoft did not approve sign-in.")
             }
+            stage = .tokenExchange
             let token = try await tokenRequest(["grant_type": "authorization_code", "client_id": client,
                 "code": code, "redirect_uri": Self.redirectURI, "code_verifier": verifier, "scope": Self.scopes])
             guard authID == id, clientID == client, !closed, !Task.isCancelled else { return }
+            stage = .tokenResponse
             let access = try checkedToken(token)
+            stage = .refreshToken
             guard let refresh = token["refresh_token"] as? String, !refresh.isEmpty else {
                 throw fail("NotAllowedError", "Microsoft did not return an offline session.")
             }
             let fresh = Account(installationID: installationID, clientID: client, refreshToken: refresh)
+            stage = .secureStorage
             try Self.saveAccount(fresh)
             clearMemory(); account = fresh; accessToken = access; accessExpiry = expiry(token)
             generation += 1; authError = ""; authID = nil; authStarted = nil; authSession = nil; authTask = nil
         } catch {
             if authID == id {
                 authID = nil; authStarted = nil; authSession = nil; authTask = nil
-                authError = "Microsoft sign-in could not finish. Check the iPhone redirect URI, network and organization permissions, then try again."
+                authError = OneDriveAuthDiagnostics.message(for: error, stage: stage)
             }
         }
     }
@@ -386,6 +411,26 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         let grant = Root(driveId: drive, itemId: item, name: try checkedName(string(metadata, "name")), displayPath: displayPath(metadata))
         guard var fresh = account else { throw fail("NotAllowedError", "Sign in again.") }
         fresh.roots[tree] = grant; fresh.selectedRoot = tree; try save(fresh)
+        return rootHandle(tree, grant)
+    }
+    private func createNotebook(_ args: [String: Any]) async throws -> [String: Any] {
+        try await ensureDrive()
+        guard let saved = account else { throw fail("NotAllowedError", "Sign in again.") }
+        let drive = try identifier(string(args, "driveId")), parent = try identifier(string(args, "itemId"))
+        let name = try checkedName(string(args, "name"))
+        let metadata = try await OneDriveNotebookCreation.create(driveID: drive, itemID: parent, name: name,
+            ownDriveID: saved.driveID, driveRootID: saved.driveRootID, browsed: browsed) { method, endpoint, body in
+                try await self.graph(method, endpoint, body: body, expectedStatus: method == "POST" ? 201 : nil)
+            }
+        let item = try identifier(string(metadata, "id")), tree = drive + "!" + item
+        let grant = Root(driveId: drive, itemId: item, name: name, displayPath: displayPath(metadata))
+        guard var fresh = account else { throw fail("NotAllowedError", "Sign in again.") }
+        fresh.roots[tree] = grant; fresh.selectedRoot = tree
+        do { try save(fresh) }
+        catch {
+            throw fail("NotAllowedError", "The new folder was created, but this iPhone could not save its connection. Unlock this iPhone and check OneDrive before trying again. Your local notes are kept; no folder was removed.")
+        }
+        browsed.insert(tree)
         return rootHandle(tree, grant)
     }
     private func stat(_ args: [String: Any]) async throws -> [String: Any] {
@@ -583,11 +628,14 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         request.httpMethod = "POST"; request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(values.sorted(by: { $0.key < $1.key }).map { Self.encode($0.key) + "=" + Self.encode($0.value) }.joined(separator: "&").utf8)
         let (data, response) = try await send(request, limit: 1024 * 1024)
-        guard (200...299).contains(response.statusCode) else { throw HTTPFailure(status: response.statusCode) }
+        guard (200...299).contains(response.statusCode) else {
+            let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            throw OneDriveAuthDiagnostics.failure(status: response.statusCode, payload: payload)
+        }
         return try json(data)
     }
     private func graph(_ method: String, _ endpoint: String, body: Data? = nil,
-                       headers: [String: String] = [:], uploadFile: URL? = nil) async throws -> [String: Any] {
+                       headers: [String: String] = [:], uploadFile: URL? = nil, expectedStatus: Int? = nil) async throws -> [String: Any] {
         let url = try Self.graphURL(endpoint.hasPrefix("https://") ? endpoint : Self.graphBase + endpoint)
         let bearer = try await access()
         var request = URLRequest(url: url); request.httpMethod = method; request.httpBody = body
@@ -599,6 +647,9 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         guard (200...299).contains(response.statusCode) else {
             if response.statusCode == 401 { accessExpiry = .distantPast }
             throw HTTPFailure(status: response.statusCode)
+        }
+        if let expectedStatus, response.statusCode != expectedStatus {
+            throw fail("DataError", "OneDrive did not confirm a newly created folder.")
         }
         return data.isEmpty ? [:] : try json(data)
     }
@@ -649,8 +700,7 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         value.range(of: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", options: .regularExpression) != nil
     }
     static func validName(_ value: String) -> Bool {
-        guard !value.isEmpty, value.utf16.count <= 255, value != ".", value != "..", !value.hasSuffix("."), !value.hasSuffix(" ") else { return false }
-        return !value.unicodeScalars.contains { $0.value < 32 || $0.value == 127 || "/\\:*?\"<>|".unicodeScalars.contains($0) }
+        OneDriveNotebookCreation.validName(value)
     }
     static func graphURL(_ value: String) throws -> URL {
         guard let url = URL(string: value), url.scheme == "https", url.host?.lowercased() == "graph.microsoft.com",
@@ -693,7 +743,7 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         return Int(number)
     }
     private func identifier(_ value: String) throws -> String {
-        guard value.range(of: "^[A-Za-z0-9!._-]{1,256}$", options: .regularExpression) != nil else { throw fail("TypeMismatchError", "Invalid OneDrive item identifier.") }
+        guard OneDriveNotebookCreation.validIdentifier(value) else { throw fail("TypeMismatchError", "Invalid OneDrive item identifier.") }
         return value
     }
     private func checkedName(_ value: String) throws -> String {
