@@ -12,7 +12,7 @@
       const id = platform + (++sequence);
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new DOMException('The operation did not finish. Check your connection and try again.', 'TimeoutError'));
+        reject(new DOMException(method === 'drive.createNotebook' ? 'OneDrive did not confirm folder creation. The folder may already exist. Check OneDrive before creating another folder.' : 'The operation did not finish. Check your connection and try again.', 'TimeoutError'));
       }, timeout || 180000);
       pending.set(id, { resolve, reject, timer });
       try { bridge.postMessage(JSON.stringify({ id, method, args: args || {} })); }
@@ -136,23 +136,41 @@
   async function accountDialog() {
     if (accountPanel) return accountPanel;
     accountPanel = new Promise((resolve, reject) => {
-      let dialog, timer, finished = false, busy = false, editing = false;
+      let dialog, timer, finished = false, busy = false, editing = false, checking = false, refreshAgain = false;
       const status = h('p.set-note', { role: 'status' });
       const clientId = h('input.input', { type: 'text', placeholder: 'Application (client) ID', autocomplete: 'off', spellcheck: false, 'aria-label': 'Microsoft application client ID' });
       const configuration = h('div.set-group',
         h('p.set-note', 'This preview needs Z Note’s Microsoft application ID once. Use the public Application (client) ID, never a client secret.'), clientId,
         h('p.set-note', 'The registration must allow personal and organization accounts and use this mobile redirect: ' + config.redirectURI));
+      const schedule = delay => { clearTimeout(timer); if (!finished) timer = setTimeout(refresh, delay); };
+      const resumed = () => { if (document.visibilityState !== 'hidden') refresh(); };
+      const cleanup = () => {
+        clearTimeout(timer);
+        document.removeEventListener('visibilitychange', resumed);
+        window.removeEventListener('focus', resumed);
+      };
       async function refresh() {
         if (finished) return;
+        if (checking) { refreshAgain = true; return; }
+        checking = true; clearTimeout(timer);
         try {
           const state = await request('drive.status');
-          if (state.connected) { finished = true; clearTimeout(timer); dialog.close(); resolve(state); return; }
+          if (finished) return;
+          if (state.connected) { finished = true; cleanup(); dialog.close(); resolve(state); return; }
           configuration.hidden = state.configured && !editing;
           if (!clientId.value && state.clientId) clientId.value = state.clientId;
           status.textContent = state.error || (state.authPending ? 'Finish signing in with Microsoft in your browser, then return here.' : 'Sign in to choose your existing OneDrive notebook.');
           signIn.disabled = busy || state.authPending;
-          if (state.authPending) timer = setTimeout(refresh, 1500);
-        } catch (error) { status.textContent = failText(error); signIn.disabled = false; }
+          if (state.authPending) schedule(1500);
+        } catch (error) {
+          if (!finished) {
+            status.textContent = failText(error) + ' Checking the connection again…';
+            signIn.disabled = busy; schedule(3000);
+          }
+        } finally {
+          checking = false;
+          if (refreshAgain && !finished) { refreshAgain = false; schedule(0); }
+        }
       }
       const signIn = h('button.btn.primary', { type: 'button', onclick: async () => {
         if (busy) return;
@@ -165,56 +183,102 @@
         busy = false; refresh();
       } }, 'Sign in with Microsoft');
       dialog = ZN.ui.modal({ title: 'Connect OneDrive', width: 560, body: [
-        h('p.modal-text', 'Choose the same Microsoft account and notebook folder that your PC uses. Your password is entered only on Microsoft’s sign-in page.'),
+        h('p.modal-text', 'Sign in to the OneDrive account where you want to keep your notebook. To open a PC notebook, use the account containing that folder. Your password is entered only on Microsoft’s sign-in page.'),
         configuration, status, signIn,
         h('button.btn.quiet', { type: 'button', onclick: () => { editing = true; configuration.hidden = false; clientId.focus(); } }, 'Change Microsoft app setup'),
         h('p.set-note', 'Work accounts may require your organization’s approval. Your notes stay on this phone if you cancel.')
       ], onClose: () => {
-        clearTimeout(timer);
+        cleanup();
         if (!finished) { finished = true; request('drive.cancelSignIn').catch(() => {}); reject(new DOMException('OneDrive sign-in cancelled.', 'AbortError')); }
       } });
+      document.addEventListener('visibilitychange', resumed);
+      window.addEventListener('focus', resumed);
       refresh();
     });
     try { return await accountPanel; } finally { accountPanel = null; }
   }
 
   async function chooseFolder(options) {
+    const creating = !!(options && options.znoteCreate);
     if (!(await request('drive.status')).connected) await accountDialog();
     return new Promise((resolve, reject) => {
-      let dialog, finished = false, busy = false, current = null, history = [];
+      let dialog, finished = false, busy = false, creatingFolder = false, current = null, listing = null, history = [];
       const location = h('p.set-note', 'OneDrive'), list = h('div.mobile-folders'), status = h('p.set-note', { role: 'status' });
+      const name = h('input.input', { type: 'text', value: 'Z Note', maxlength: 100, 'aria-label': 'New OneDrive folder name', autocomplete: 'off' });
+      const destination = () => location.textContent + ' / ' + name.value.trim() + (name.value.trim() === 'Z Note notebook' ? '' : ' / Z Note notebook');
+      const canChoose = () => !!(creating ? listing : current);
       const up = h('button.btn.sm', { type: 'button', onclick: () => { if (!busy && history.length) { current = history.pop(); load(); } } }, 'Up one folder');
       const choose = h('button.btn.primary', { type: 'button', disabled: true, onclick: async () => {
-        if (busy || !current) return;
+        if (busy || !canChoose()) return;
         busy = true; choose.disabled = true;
         try {
-          const selected = await request('drive.select', { driveId: current.driveId, itemId: current.itemId });
+          let selected;
+          if (creating) {
+            const folderName = name.value.trim();
+            if (!folderName || /[\\/:*?"<>|\u0000-\u001f]/.test(folderName) || /[. ]$/.test(folderName) || /^\.{1,2}$/.test(folderName)) {
+              throw new Error('Enter a folder name without slashes or special filename characters.');
+            }
+            if (!(await ZN.ui.confirm('Create “' + destination() + '” and save the notebooks, notes, photos and receipts currently on this phone there?', { title: 'Create notebook in OneDrive', ok: 'Create notebook' }))) return;
+            if (finished) return;
+            status.textContent = 'Creating your new OneDrive folder…';
+            const requestedDestination = destination();
+            creatingFolder = true;
+            try { selected = await request('drive.createNotebook', { driveId: listing.driveId, itemId: listing.itemId, name: folderName }); }
+            catch (error) { throw new Error(requestedDestination + ': ' + failText(error)); }
+            finally { creatingFolder = false; }
+          } else selected = await request('drive.select', { driveId: current.driveId, itemId: current.itemId });
+          if (finished) return;
           const result = restoreHandle(selected);
           if (!result) throw new Error('This folder could not be selected.');
           finished = true; dialog.close(); resolve(result);
         } catch (error) { status.textContent = failText(error); }
-        finally { busy = false; choose.disabled = !current; }
-      } }, 'Use this folder');
+        finally { busy = false; choose.disabled = !canChoose(); }
+      } }, creating ? 'Create notebook here' : 'Use this folder');
       async function load() {
-        busy = true; choose.disabled = true; up.disabled = true; status.textContent = 'Loading folders…'; U.clear(list);
+        busy = true; listing = null; choose.disabled = true; up.disabled = true; status.textContent = 'Loading folders…'; U.clear(list);
         try {
           const result = await request('drive.list', current ? { driveId: current.driveId, itemId: current.itemId } : {});
-          location.textContent = 'OneDrive / ' + history.concat(current || []).filter(Boolean).map(x => x.name).join(' / ');
+          if (finished) return;
+          listing = result;
+          location.textContent = ['OneDrive', ...history.concat(current || []).filter(Boolean).map(x => x.name)].join(' / ');
           for (const item of result.entries.filter(x => x.kind === 'directory')) list.append(h('button.btn.mobile-folder', { type: 'button', onclick: () => {
             if (busy) return;
             history.push(current); current = item; load();
           } }, ZN.icon('folder', 18), item.name));
-          status.textContent = list.childElementCount ? 'Open Z Note notebook or the folder containing it, then choose Use this folder.' : 'No subfolders here. You can select this folder to create a notebook.';
+          status.textContent = creating ? 'Choose where to create your new folder, then enter its name. Existing folders will be kept.' :
+            list.childElementCount ? 'Open Z Note notebook or the folder containing it, then choose Use this folder.' : 'No subfolders here. Choose an existing Z Note notebook, or close this window and choose Create notebook in OneDrive.';
         } catch (error) { status.textContent = failText(error); }
-        finally { busy = false; choose.disabled = !current; up.disabled = !history.length; }
+        finally { busy = false; choose.disabled = !listing || !canChoose(); up.disabled = !history.length; }
       }
-      dialog = ZN.ui.modal({ title: 'Choose OneDrive notebook', width: 560, body: [location, up, list, status, choose], onClose: () => {
+      dialog = ZN.ui.modal({ title: creating ? 'Create notebook in OneDrive' : 'Choose OneDrive notebook', width: 560,
+        beforeClose: () => {
+          if (!creatingFolder) return true;
+          status.textContent = 'Waiting for OneDrive to confirm folder creation. This window can be closed when the request finishes or times out.';
+          return false;
+        },
+        body: [location, up, list, creating ? h('label', 'New folder name', name) : null, status, choose], onClose: () => {
         if (!finished) { finished = true; reject(new DOMException('No notebook selected.', 'AbortError')); }
       } });
       load();
     });
   }
   window.showDirectoryPicker = chooseFolder;
+
+  let notebookCreation = false;
+  async function createNotebook(progress) {
+    if (notebookCreation) throw new Error('Finish creating the current notebook first.');
+    notebookCreation = true;
+    try {
+      const handle = await chooseFolder({ znoteCreate: true });
+      if (progress) progress('Saving this phone’s notebook to OneDrive… Keep Z Note open until it finishes.');
+      try { return await ZN.sync.createNotebook(handle); }
+      catch (error) {
+        const path = (handle.displayPath || 'OneDrive / ' + handle.name) + (handle.name === 'Z Note notebook' ? '' : ' / Z Note notebook');
+        const reason = failText(error).replace(/\b(?:sync|try) again\b/gi, 'check your connection');
+        throw new Error('The first upload to “' + path + '” did not finish. ' + reason + ' Your notes and previous notebook connection are unchanged on this phone. The new folder may contain a partial copy. Keep it for recovery. Resolve the problem above, then create again with a different new folder name to save a complete copy.');
+      }
+    } finally { notebookCreation = false; }
+  }
 
   async function saveFile(blob, name) {
     const write = await request('export.begin', { name, mime: blob.type || 'application/octet-stream', size: blob.size });
@@ -236,7 +300,7 @@
     const path = h('p.source-folder-value'), status = h('p.set-note', { role: 'status' });
     const panel = h('div.set-group', h('b', 'OneDrive notebook location'), path,
       h('p.set-note', 'On your PC, open the same folder inside OneDrive. Sync the PC and wait for OneDrive before syncing this phone. Work on one device at a time.'), status);
-    const paint = () => { path.textContent = sourceInfo().notebookPath; status.textContent = ZN.sync.dir ? ZN.sync.statusText() : 'Connect OneDrive to sync with your PC.'; };
+    const paint = () => { path.textContent = sourceInfo().notebookPath; status.textContent = ZN.sync.dir ? ZN.sync.statusText() : 'Create a notebook in OneDrive or open an existing one to connect this phone.'; };
     paint(); const off = ZN.store.on('sync', () => { if (panel.isConnected) paint(); else off(); });
     return panel;
   }
@@ -250,8 +314,9 @@
     };
     dialog = ZN.ui.modal({ title: 'OneDrive & this phone', width: 560, body: [sourcePanel(),
       h('div.set-actions',
+        h('button.btn.primary', { type: 'button', onclick: run(async () => { status.textContent = 'Choose where to save this phone’s notebook…'; if (await createNotebook(text => { status.textContent = text; })) dialog.close(); }) }, 'Create notebook in OneDrive'),
         h('button.btn.primary', { type: 'button', onclick: run(async () => { if (await ZN.sync.openExisting()) dialog.close(); }) }, 'Open existing notebook…'),
-        h('button.btn', { type: 'button', onclick: run(() => ZN.sync.now()) }, 'Sync now'),
+        h('button.btn', { type: 'button', disabled: !ZN.sync.dir, onclick: run(() => ZN.sync.now()) }, 'Sync now'),
         h('button.btn', { type: 'button', onclick: run(() => request('app.copyText', { text: sourceInfo().notebookPath })) }, 'Copy location')),
       h('button.btn.quiet', { type: 'button', onclick: run(async () => {
         await ZN.sync.unlink(); await request('drive.signOut'); status.textContent = 'Signed out. Your notes remain on this phone.';
@@ -279,9 +344,13 @@
       let dialog;
       const status = h('p.set-note', { role: 'status' });
       dialog = ZN.ui.modal({ title: 'Welcome to Z Note for ' + platformName, width: 540, body: [
-        h('p.modal-text', 'Your notes work offline on this phone. Connect OneDrive to open the same notebook you use on your PC.'),
-        h('p.set-note', 'On your PC, sync Z Note first and wait for OneDrive to finish uploading.'), status
+        h('p.modal-text', 'Start a notebook on this phone, create one in OneDrive, or open a notebook you already use on another device.'),
+        h('p.set-note', 'Before opening a PC notebook, sync it on the PC and wait for OneDrive to finish uploading.'), status
       ], buttons: [
+        { label: 'Create notebook in OneDrive', primary: true, onClick: () => {
+          createNotebook(text => { status.textContent = text; }).then(async ok => { if (ok) { await ZN.db.put('meta', true, platform + 'Setup'); dialog.close(); } })
+            .catch(error => { if (error.name !== 'AbortError') status.textContent = failText(error); }); return false;
+        } },
         { label: 'Open OneDrive notebook', primary: true, onClick: () => {
           ZN.sync.openExisting().then(async ok => { if (ok) { await ZN.db.put('meta', true, platform + 'Setup'); dialog.close(); } })
             .catch(error => { if (error.name !== 'AbortError') status.textContent = failText(error); }); return false;
@@ -289,27 +358,6 @@
         { label: 'Use this phone for now', onClick: () => { ZN.db.put('meta', true, platform + 'Setup').catch(() => {}); } }
       ] });
     } };
-  }
-  function installAwake() {
-    let enabled = false, pending = false, button;
-    const paint = () => {
-      if (!button) return;
-      button.classList.toggle('on', enabled); button.disabled = pending;
-      button.setAttribute('aria-pressed', String(enabled));
-      button.textContent = enabled ? 'Awake on' : 'Keep awake';
-    };
-    const set = async value => {
-      pending = true; paint();
-      try { enabled = (await request('awake.set', { enabled: value })).enabled; }
-      catch (error) { ZN.ui.toast(failText(error), { error: true }); }
-      finally { pending = false; paint(); }
-    };
-    ZN.awake = { init() {}, start: () => set(true), stop: () => set(false), state: () => ({ enabled, active: enabled && !document.hidden, pending, supported: true, mode: platform }),
-      button() {
-        if (!button) button = h('button.btn.sm.awake-toggle', { type: 'button', title: 'Keep the screen on while Z Note is visible', onclick: () => set(!enabled) });
-        paint(); return button;
-      }
-    };
   }
   function prepare() {
     document.documentElement.classList.add('mobile-app', platform + '-app');
@@ -319,7 +367,7 @@
       work.catch(error => { if (error.name !== 'AbortError') ZN.ui.toast(failText(error), { error: true }); });
       return work;
     };
-    installSourceUI(); installSetup(); installAwake();
+    installSourceUI(); installSetup(); ZN.awake = null;
     ZN.sync.pane = () => h('div.set-group', sourcePanel(),
       h('button.btn', { type: 'button', onclick: sourceDialog }, 'Manage OneDrive connection'),
       h('p.set-note', 'Changes sync while Z Note is open. If the same page is edited on two devices before syncing, the newer page wins. Sync before switching devices.'));

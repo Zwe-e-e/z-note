@@ -162,6 +162,7 @@
     let closed = false;
     function close(val) {
       if (closed) return;
+      if (o.beforeClose && o.beforeClose(val) === false) return;
       closed = true;
       back.remove();
       document.removeEventListener('keydown', onKey, true);
