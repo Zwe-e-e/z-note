@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
-const version = '2.8.0-preview.3';
+const version = '2.8.0-preview.4';
 const webFiles = [
   'app/js/util.js', 'app/js/mobile.js', 'app/js/version.js', 'app/js/icons.js', 'app/js/db.js',
   'app/js/store.js', 'app/js/ui.js', 'app/js/awake-native.js', 'app/js/awake.js',
