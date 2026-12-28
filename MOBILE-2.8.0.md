@@ -6,11 +6,15 @@ The first screen, the sidebar and **Style & data** now offer the same five Sync 
 | --- | --- |
 | Download backup | Export your notebooks, pages, photos, receipts and trash in one JSON file. Keep it private. |
 | Restore from backup | Back up current notes first. If connected, choose **More sync options → Stop syncing on this device**, then select a JSON backup. Review the choice to merge or replace. |
-| Open from existing folder | Open a Z Note file on Google Drive or a notebook folder on OneDrive. iOS also offers a copied PC notebook folder in My Drive with a separate full Drive permission. |
+| Open from existing folder | Open a Z Note file on Google Drive. iOS also offers a copied PC notebook folder in My Drive with a separate full Drive permission. |
 | Save to local folder | Pick a location for a restorable JSON copy. Save again to capture later edits. This leaves any cloud connection unchanged. |
 | Save on Google Drive | Create a notebook file, or sync the Google Drive notebook already connected. Google sign-in currently requires an approved test account. |
 
 For a file saved on Windows, wait for sync to finish. On the phone, choose **Open from existing folder → Open from Google Drive**. Use the same account and file. Sync before switching devices. If the same page changes on two devices, the newer version wins.
+
+## Moving from an earlier mobile test
+
+Build 8 uses Google Drive for cloud sync. Before upgrading, finish any pending sync on the older version and download a backup. If you used OneDrive, your existing files there stay in place. The upgrade disconnects that link and keeps the notebook already saved on this device. Nothing is uploaded to Google automatically. Check that your pages and attachments are present before choosing **Save on Google Drive**. If another device has a newer copy, back it up and restore it first.
 
 ## Building and testing
 

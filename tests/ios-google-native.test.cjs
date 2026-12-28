@@ -8,14 +8,17 @@ const cp = require('node:child_process');
 const native = path.resolve(__dirname, '../ios/ZNote');
 const source = name => fs.readFileSync(path.join(native, name), 'utf8');
 
-test('iOS registers both Drive clients and uses the Google iOS callback from the bundled client ID', () => {
+test('iOS registers only the Google callback and exposes Google Drive plus local operations', () => {
   const plist = source('Info.plist');
   const [, id] = plist.match(/<key>GIDClientID<\/key>\s*<string>([^<]+)<\/string>/);
   assert.match(id, /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/);
-  assert.ok(plist.includes('<string>' + id.split('.').reverse().join('.') + '</string>'));
-  assert.ok(plist.includes('<string>io.github.zweeee.znote.ios</string>'));
+  const callbacks = [...plist.matchAll(/<key>CFBundleURLSchemes<\/key>\s*<array>(.*?)<\/array>/gs)]
+    .flatMap(([, row]) => [...row.matchAll(/<string>(.*?)<\/string>/g)].map(match => match[1]));
+  assert.deepEqual(callbacks, [id.split('.').reverse().join('.')]);
+  assert.doesNotMatch(plist, /OneDrive|Microsoft/i);
   const project = source('../ZNote.xcodeproj/project.pbxproj');
-  for (const filename of ['GoogleDriveClient.swift', 'GoogleDriveSafety.swift', 'GoogleFolderSafety.swift', 'OneDriveClient.swift']) {
+  assert.doesNotMatch(project, /OneDrive|Microsoft/i);
+  for (const filename of ['GoogleDriveClient.swift', 'GoogleDriveSafety.swift', 'GoogleFolderSafety.swift', 'BoundedDriveHTTP.swift']) {
     assert.ok(project.includes(filename + ' in Sources'));
     assert.ok(project.includes('path = ' + filename + ';'));
   }
@@ -23,7 +26,10 @@ test('iOS registers both Drive clients and uses the Google iOS callback from the
   assert.ok(controller.includes('google ?? GoogleDriveClient('));
   assert.ok(controller.includes('client.handle(method: method, args: args)'));
   assert.ok(controller.includes('google?.resetEditor()'));
-  assert.ok(controller.includes('drive.handle(method: method, args: args)'));
+  assert.ok(controller.includes('method.hasPrefix("google.")'));
+  assert.ok(controller.includes('case "export.finish"'));
+  assert.ok(controller.includes('configuration.websiteDataStore = .default()'));
+  assert.doesNotMatch(controller + source('../web/ios.js'), /OneDrive|Microsoft|"drive\.|redirectURI|ios:\/\/auth/i);
   const swift = source('GoogleDriveClient.swift') + source('GoogleDriveSafety.swift');
   assert.deepEqual(swift.match(/https:\/\/www\.googleapis\.com\/auth\/[\w.-]+/g),
     ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/drive']);
@@ -31,6 +37,37 @@ test('iOS registers both Drive clients and uses the Google iOS callback from the
   assert.ok(swift.includes('folderMode ? "pc-folder-v1" : "account-v1"'));
   assert.ok(swift.includes('if folderMode { return try await handleFolder(method, args) }'));
   assert.doesNotMatch(swift, /client_secret|print\(|NSLog\(/);
+});
+
+test('iOS removes only the old, device-specific account record on upgrade', () => {
+  const delegate = source('AppDelegate.swift');
+  assert.match(delegate, /kSecClass as String: kSecClassGenericPassword/);
+  assert.match(delegate, /kSecAttrService as String: "io\.github\.zweeee\.znote\.ios\.onedrive"/);
+  assert.match(delegate, /kSecAttrAccount as String: "account-v1"/);
+  assert.match(delegate, /kSecAttrSynchronizable as String: false/);
+  assert.match(delegate, /SecItemDelete\(query as CFDictionary\)/);
+  assert.match(delegate, /status == errSecSuccess \|\| status == errSecItemNotFound else \{ return \}/);
+  assert.deepEqual([...delegate.matchAll(/removeObject\(forKey: "([^"]+)"\)/g)].map(m => m[1]).sort(),
+    ['ZNote.OneDrive.clientID', 'ZNote.OneDrive.installationID']);
+  assert.doesNotMatch(delegate, /removePersistentDomain|removeData\(|removeItem\(|SecItemCopyMatching|\.googledrive/);
+  assert.ok(source('GoogleDriveClient.swift').includes('"io.github.zweeee.znote.ios.googledrive"'));
+});
+
+test('Google Drive still uses bounded responses and refuses credential redirects after provider removal', () => {
+  const transport = source('BoundedDriveHTTP.swift');
+  assert.match(transport, /final class BoundedDriveHTTP/);
+  assert.match(transport, /willPerformHTTPRedirection[\s\S]*?completionHandler\(nil\)/);
+  assert.match(transport, /chunk\.count <= limit - total/);
+  assert.match(transport, /expectedContentLength > Int64\(limit\)/);
+  assert.match(source('GoogleDriveClient.swift'), /current\.run\(request, limit: limit, outputFile: outputFile\)/);
+  const project = source('../ZNote.xcodeproj/project.pbxproj');
+  const phase = project.match(/isa = PBXSourcesBuildPhase;[^}]*?files = \(([^)]+)\)/)[1];
+  const compiled = phase.split(',').map(id => {
+    const file = project.match(new RegExp(id.trim() + ' /\\* (\\w+\\.swift) in Sources \\*/'));
+    assert.ok(file, 'Unresolved build file ' + id);
+    return file[1];
+  });
+  assert.deepEqual(compiled.sort(), fs.readdirSync(native).filter(name => name.endsWith('.swift')).sort());
 });
 
 test('iOS Google OAuth, snapshot validators, byte ranges and upload destinations pass offline Swift tests', {

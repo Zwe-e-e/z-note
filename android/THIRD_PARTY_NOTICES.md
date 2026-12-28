@@ -61,8 +61,8 @@ MCP dependencies described in that desktop inventory are **not** included in the
 Android APK. The APK contains no user's notebook, backup or receipt collection.
 
 Android and the installed Android System WebView are platform components supplied
-by the device; their terms remain separate. Microsoft OneDrive is an external
-service accessed through Microsoft Graph, not a redistributed Microsoft SDK.
+by the device. Their terms remain separate. Google Drive is an optional external
+service. Google Play services handles authorization on Android.
 
 Build tools are not included in the APK: Android SDK/Build Tools are used under
 Google's SDK terms; Gradle uses Apache-2.0; Microsoft Build of OpenJDK 17 uses

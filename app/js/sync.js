@@ -504,7 +504,7 @@
         const f = await folders(handle, direct, true);
         await empty(f.pages); await empty(f.images); await empty(f.deleted);
         for (const name of deleted) await createFile(f.deleted, name, new Blob(['']));
-        // All binaries and their metadata reach OneDrive before any referencing page.
+        // All binaries and their metadata reach the destination before any referencing page.
         for (const image of images) {
           const file = image.id + '.' + extOf(image.mime || '');
           await createFile(f.images, file, image.blob);
@@ -616,9 +616,17 @@
     setInterval(() => { if (sync.dir && document.visibilityState === 'visible') run(); }, 60000);
     try {
       const location = await db.get('meta', 'syncLocation');
-      sync.dir = location !== undefined && location !== null ? location.handle || null : (await db.get('meta', 'syncDir')) || null;
-      if ((ZN.mobile || ZN.android) && sync.dir) sync.dir = (ZN.mobile || ZN.android).restoreHandle(sync.dir);
-      sync.direct = !!(location && location.direct);
+      const saved = location != null ? location.handle || null : (await db.get('meta', 'syncDir')) || null;
+      const mobile = ZN.mobile || ZN.android;
+      sync.dir = mobile && saved ? mobile.restoreHandle(saved) : saved;
+      sync.direct = !!(sync.dir && location && location.direct);
+      // Retire only known old mobile links. Do not replace an unreadable Google
+      // handle or a PC folder. Unlink writes a local marker, never remote data.
+      if (mobile && !sync.dir && saved && !saved.googleDrive && !saved.googleFolder &&
+          (saved.mobileHandle === true || saved.androidHandle === true)) {
+        await sync.unlink();
+        ui.toast?.('Previous cloud sync stopped. Your saved notes are on this device. Use Sync & backup to save them on Google Drive.', { ms: 12000 });
+      }
     } catch (e) { sync.dir = null; sync.direct = false; }
     if (!sync.dir) return;
     sync.lastAt = S.settings.syncAt || 0;

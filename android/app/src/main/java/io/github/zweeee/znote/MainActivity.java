@@ -32,6 +32,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.security.KeyStore;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,7 +48,6 @@ public final class MainActivity extends Activity {
     private static final int PICK_FILE = 41, SAVE_FILE = 42;
     private static final long MAX_EXPORT = 100L * 1024 * 1024;
     private WebView web;
-    private OneDriveClient drive;
     private GoogleDriveClient google;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private ValueCallback<Uri[]> fileCallback;
@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        drive = new OneDriveClient(this);
+        worker.execute(this::forgetRetiredAccount);
         google = new GoogleDriveClient(this, worker);
         web = new WebView(this);
         FrameLayout frame = new FrameLayout(this);
@@ -148,7 +148,20 @@ public final class MainActivity extends Activity {
                 worker.execute(() -> dispatch(raw, reply));
             });
         web.loadUrl(START);
-        handleIntent(getIntent());
+    }
+
+    // Clear only credentials and folder grants from older builds. Notebook data
+    // lives in WebView storage, and Google Drive uses a separate preferences file.
+    private void forgetRetiredAccount() {
+        deleteSharedPreferences("znote_onedrive");
+        try {
+            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            String alias = "znote.onedrive.tokens.v1";
+            if (store.containsAlias(alias)) store.deleteEntry(alias);
+        } catch (Exception ignored) {
+            // Keystore may be unavailable while locked. Retry on next launch.
+        }
     }
 
     private static boolean isLocal(Uri uri) {
@@ -165,8 +178,7 @@ public final class MainActivity extends Activity {
             JSONObject args = message.optJSONObject("args");
             if (args == null) args = new JSONObject();
             JSONObject result;
-            if (method.startsWith("drive.")) result = drive.call(method, args);
-            else if (method.startsWith("google.")) result = google.call(method, args);
+            if (method.startsWith("google.")) result = google.call(method, args);
             else if (method.equals("awake.set")) {
                 awake = args.getBoolean("enabled");
                 runOnUiThread(this::applyAwake);
@@ -194,8 +206,7 @@ public final class MainActivity extends Activity {
         } catch (GoogleDriveClient.Failure error) {
             respond(reply, id, null, error.code, error.getMessage());
         } catch (Exception error) {
-            String code = error instanceof OneDriveClient.ClientException ? ((OneDriveClient.ClientException) error).code : "OperationError";
-            respond(reply, id, null, code, error.getMessage() == null ? "The operation could not finish." : error.getMessage());
+            respond(reply, id, null, "OperationError", error.getMessage() == null ? "The operation could not finish." : error.getMessage());
         }
     }
 
@@ -281,8 +292,6 @@ public final class MainActivity extends Activity {
         } else if (request == SAVE_FILE) completeExport(result == RESULT_OK && data != null ? data.getData() : null);
         else google.acceptResult(request, result, data);
     }
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent); }
-    private void handleIntent(Intent intent) { if (intent != null && intent.getData() != null) drive.acceptRedirect(intent.getData()); }
     private void applyAwake() {
         if (awake && foreground) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -307,7 +316,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
-        if (drive != null) drive.close();
         if (google != null) google.close();
         worker.shutdownNow();
         if (web != null) web.destroy();

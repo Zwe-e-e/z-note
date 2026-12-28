@@ -34,8 +34,9 @@ function deferred() {
 function harness(platform, options = {}) {
   const pages = new Map(syntheticPages().map(page => [page.id, clone(page)]));
   const images = new Map(syntheticImages().map(image => [image.id, clone(image)]));
-  const meta = new Map([['syncLocation', { handle: { mobileHandle: true, platform, treeId: 'this-device-folder', path: [], kind: 'directory' }, direct: true }]]);
-  const settings = { seeded: true, backupAt: 77, style: { paper: 'cream' }, tomb: {}, sourceFolderPath: 'OneDrive / Test notebook' };
+  const meta = new Map([['syncLocation', { handle: { mobileHandle: true, googleDrive: true, platform, treeId: 'this-device-file',
+    name: 'Test notebook.znote.json', kind: 'directory' }, direct: true }]]);
+  const settings = { seeded: true, backupAt: 77, style: { paper: 'cream' }, tomb: {}, sourceFolderPath: 'Google Drive / Test notebook.znote.json' };
   const calls = [], saved = [], sessions = new Map(), toasts = [], commits = [];
   const finishing = deferred();
   let nativeWindow;
@@ -153,7 +154,7 @@ for (const platform of ['android', 'ios']) {
     assert.deepEqual(Buffer.from(await restored.images.get('photo1').blob.arrayBuffer()), pngBytes);
     assert.equal(restored.images.get('receipt1').mod, 950);
     assert.deepEqual(Buffer.from(await restored.images.get('receipt1').blob.arrayBuffer()), receiptBytes);
-    assert.deepEqual(restored.meta.get('syncLocation'), connection, 'Restore does not replace the phone-specific OneDrive grant');
+    assert.deepEqual(restored.meta.get('syncLocation'), connection, 'Restore does not replace the phone-specific Google Drive link');
     assert.equal(restored.calls.length, 0, 'Local restore needs no network or sign-in');
   });
 

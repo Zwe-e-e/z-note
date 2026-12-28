@@ -4,7 +4,6 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleDisplayName</key><string>Z Note</string>
-    <key>OneDriveClientID</key><string>1d1e8546-1f28-4767-87e1-3664975237a5</string>
     <key>GIDClientID</key><string>18042784019-pa0rqtm929oq9pb70uk0j7kdq2n8d8vn.apps.googleusercontent.com</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
@@ -22,9 +21,6 @@
     <key>NSCameraUsageDescription</key><string>Take a picture to attach to your Z Note page or expense receipt.</string>
     <key>NSPhotoLibraryUsageDescription</key><string>Select pictures to attach to your Z Note pages and expense receipts.</string>
     <key>CFBundleURLTypes</key><array><dict>
-        <key>CFBundleURLName</key><string>OneDrive sign-in</string>
-        <key>CFBundleURLSchemes</key><array><string>io.github.zweeee.znote.ios</string></array>
-    </dict><dict>
         <key>CFBundleURLName</key><string>Google Drive sign-in</string>
         <key>CFBundleURLSchemes</key><array><string>com.googleusercontent.apps.18042784019-pa0rqtm929oq9pb70uk0j7kdq2n8d8vn</string></array>
     </dict></array>

@@ -5,5 +5,5 @@
   if (!handler || typeof handler.postMessage !== 'function') return;
   const bridge = { postMessage: raw => handler.postMessage(raw) };
   Object.defineProperty(window, 'ZNoteIOS', { value: bridge, configurable: false, writable: false });
-  window.ZNoteMobileConfig = { platform: 'ios', bridge, redirectURI: 'io.github.zweeee.znote.ios://auth' };
+  window.ZNoteMobileConfig = { platform: 'ios', bridge };
 })();

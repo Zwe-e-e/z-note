@@ -405,7 +405,7 @@
       const off = S.on(event, () => { if (stats.isConnected) recount(); else off(); });
     }
     return h('div.settings',
-      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this device. Use Sync & backup to connect Google Drive or OneDrive. Keep a separate backup of your notes.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
+      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this device. Use Sync & backup to connect Google Drive. Keep a separate backup of your notes.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
       stats,
       ZN.sync ? ZN.sync.pane() : null,
       h('div.set-group', h('h3', 'Backup file'),

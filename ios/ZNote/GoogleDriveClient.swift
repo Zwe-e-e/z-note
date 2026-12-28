@@ -358,7 +358,7 @@ final class GoogleDriveClient: NSObject, ASWebAuthenticationPresentationContextP
         let epoch = generation, current = BoundedDriveHTTP()
         transfer = current
         defer { if transfer === current { transfer = nil } }
-        let result = try await current.run(request, limit: limit, uploadFile: nil, outputFile: outputFile)
+        let result = try await current.run(request, limit: limit, outputFile: outputFile)
         guard !closed, generation == epoch, !Task.isCancelled else { throw CancellationError() }
         return result
     }

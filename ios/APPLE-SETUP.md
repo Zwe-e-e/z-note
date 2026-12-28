@@ -22,7 +22,7 @@ Membership approval is separate from application development. Purchasing it does
 
 The next setup work is to register the stable bundle identifier `io.github.zweeee.znote.ios`, configure signing for that Apple team and create the Z Note app record in App Store Connect. The display name can be adjusted without changing this bundle identifier. Keep certificates and private signing keys out of the public repository; they must be configured through the selected build service's secret storage when signed builds are enabled.
 
-The supplied workflow only validates an unsigned simulator build. It does not collect credentials. The signed-build setup and TestFlight upload will be prepared separately after the account exists and the simulator build passes.
+The iOS preview workflow validates unsigned simulator and device builds. The separate TestFlight workflow signs and uploads a reviewed source revision using the protected Apple environment.
 
 For local Mac builds, `scripts/build-ios.sh archive` requires `DEVELOPMENT_TEAM` and matching signing credentials/provisioning already configured on that Mac. It creates an Xcode archive, not an installable download or an uploaded TestFlight build. Do not assume the archive is usable until its signing and export have been verified.
 
@@ -30,4 +30,4 @@ For local Mac builds, `scripts/build-ios.sh archive` requires `DEVELOPMENT_TEAM`
 
 Upload a signed, validated build to App Store Connect, complete the test information, then invite testers through TestFlight. External testing can require Apple's review. TestFlight builds are available for up to 90 days; a lasting public release uses the App Store. See [Apple's TestFlight overview](https://developer.apple.com/testflight/) and [tester instructions](https://testflight.apple.com/).
 
-Before submission, verify backup/restore, OneDrive sign-in and sync, app updates preserving notes, and iPhone photo/receipt imports. Review the existing donation buttons and the app's privacy declarations against [Apple's App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/); payment rules vary by storefront. No App Store approval is implied by this source preparation.
+Before submission, verify backup and restore, Google Drive sign-in and sync, existing notes after an in-place update, and iPhone photo and receipt imports. Review the privacy declarations against [Apple's App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/).

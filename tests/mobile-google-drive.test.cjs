@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app/js/mobile.js'), 'utf8');
 const googleSource = fs.readFileSync(path.join(__dirname, '../app/js/google-drive.js'), 'utf8');
+const syncSource = fs.readFileSync(path.join(__dirname, '../app/js/sync.js'), 'utf8');
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
 function node(tag, ...args) {
   const props = args[0] && typeof args[0] === 'object' && !Array.isArray(args[0]) && !args[0].tag ? args.shift() : {};
@@ -22,7 +23,7 @@ function node(tag, ...args) {
 const textOf = el => typeof el === 'string' ? el : el && el.children ? el.children.map(textOf).join(' ') : '';
 const walk = el => [el, ...(el && el.children || []).flatMap(walk)];
 const button = (modal, text) => walk(modal.el).find(el => el && el.tag && el.tag.startsWith('button') && textOf(el).trim() === text);
-const input = modal => walk(modal.el).find(el => el && el.tag && el.tag.startsWith('input'));
+
 function events() {
   const listeners = new Map();
   return { listeners,
@@ -32,54 +33,40 @@ function events() {
   };
 }
 function harness(platform, options = {}) {
-  const calls = [], modals = [], confirms = [], uploads = [], timers = new Map(), meta = new Map();
-  let timerID = 0, connected = options.connected !== false, authPending = false, statusReads = 0;
-  const handle = { mobileHandle: true, platform, treeId: 'drive!newfolder', path: [], kind: 'directory', name: 'Travel', displayPath: 'OneDrive/Travel' };
-  const document = { ...events(), visibilityState: 'visible', documentElement: { classList: { add() {} } } };
+  const calls = [], modals = [], confirms = [], uploads = [], timers = new Map(), meta = options.meta || new Map(), toasts = [];
+  let timerID = 0;
+  const document = { ...events(), visibilityState: 'visible', documentElement: { classList: { add() {} } }, getElementById: () => null };
   const window = { ...events() };
   const bridge = { postMessage(raw) {
     const message = JSON.parse(raw); calls.push(message);
     Promise.resolve().then(async () => {
       const { method, args } = message;
       if (method.startsWith('google.')) return options.google(method, args);
-      if (method === 'drive.status') {
-        statusReads++;
-        if (options.status) return options.status(statusReads, { connected, authPending });
-        return { configured: true, clientId: '1d1e8546-1f28-4767-87e1-3664975237a5', connected, authPending };
-      }
-      if (method === 'drive.signIn') { authPending = true; return { pending: true }; }
-      if (method === 'drive.cancelSignIn') { authPending = false; return {}; }
-      if (method === 'drive.list') return options.list || { driveId: 'drive', itemId: 'root', name: 'OneDrive', entries: [] };
-      if (method === 'drive.createNotebook') {
-        if (options.create) return options.create(args);
-        if (options.createError) throw options.createError;
-        return { ...handle, name: args.name, displayPath: 'OneDrive/' + args.name };
-      }
-      if (method === 'drive.select') return handle;
       throw new Error('Unexpected operation: ' + method);
     }).then(result => bridge.onmessage({ data: JSON.stringify({ id: message.id, ok: true, result }) }),
       error => bridge.onmessage({ data: JSON.stringify({ id: message.id, ok: false, error: { name: error.name, message: error.message } }) }));
   } };
-  const ZN = window.ZN = { util: { h: node, clear: el => el.replaceChildren() }, icon: () => node('svg'),
+  const ZN = window.ZN = { util: { h: node, debounce: fn => fn, clear: el => el.replaceChildren() }, icon: () => node('svg'),
     awake: { init() { throw new Error('Phone must not start keep-awake'); } },
-    store: { on: () => () => {}, emit() {} }, updates: {},
+    store: { on: () => () => {}, emit() {}, pages: new Map(), settings: {} }, updates: {},
     db: { get: async (_, key) => meta.get(key), put: async (_, value, key) => meta.set(key, value) },
     sync: { dir: null, statusText: () => 'Synced',
       async createNotebook(value) { uploads.push(value); if (options.uploadError) throw options.uploadError; this.dir = value; return true; },
-      async openExisting() { return window.showDirectoryPicker(); }, now() { throw new Error('Not connected yet'); } },
-    ui: { toast() {}, async confirm(message) { confirms.push(message); return options.confirm !== false; },
+      now() { throw new Error('Not connected yet'); } },
+    ui: { toast(message) { toasts.push(message); }, async confirm(message) { confirms.push(message); return options.confirm !== false; },
       modal(o) {
         const el = node('div.modal', ...o.body || []);
         for (const b of o.buttons || []) el.append(node('button', { onclick: b.onClick || (() => modal.close()) }, b.label));
-        const modal = { o, el, closed: false, close() { if (this.closed || o.beforeClose && o.beforeClose() === false) return; this.closed = true; if (o.onClose) o.onClose(); } };
+        const modal = { o, el, closed: false, close(result) { if (this.closed || o.beforeClose && o.beforeClose() === false) return; this.closed = true; if (o.onClose) o.onClose(result); } };
         modals.push(modal); return modal;
       }
     }
   };
-  window.ZNoteMobileConfig = { platform, bridge, redirectURI: 'io.github.zweeee.znote.ios://auth' };
-  const context = { window, document, Blob, File, DOMException, Uint8Array, atob, btoa,
+  window.ZNoteMobileConfig = { platform, bridge };
+  const context = { window, document, setInterval() {}, Blob, File, DOMException, Uint8Array, atob, btoa,
     setTimeout(fn, ms) { timers.set(++timerID, { fn, ms }); return timerID; }, clearTimeout(id) { timers.delete(id); } };
-  if (options.google) vm.runInNewContext(googleSource, context);
+  if (options.realSync) vm.runInNewContext(syncSource, context);
+  vm.runInNewContext(googleSource, context);
   vm.runInNewContext(source, context); ZN.mobile.prepare();
   const active = () => modals.filter(x => !x.closed).at(-1);
   async function click(el) { assert.ok(el); assert.equal(el.disabled, false); await el.props.onclick({ currentTarget: el, target: el }); await settle(); }
@@ -87,7 +74,7 @@ function harness(platform, options = {}) {
     const entry = [...timers].find(([, x]) => x.ms <= 3000);
     assert.ok(entry, 'a recovery/status poll is scheduled'); timers.delete(entry[0]); entry[1].fn(); await settle();
   }
-  return { window, document, ZN, calls, modals, confirms, uploads, timers, meta, active, click, poll, get statusReads() { return statusReads; } };
+  return { window, document, ZN, calls, modals, confirms, uploads, timers, meta, active, click, poll, toasts };
 }
 
 const pcButton = 'Open PC folder in Google Drive';
@@ -162,10 +149,15 @@ for (const platform of ['ios', 'android']) {
     const actions = root => walk(root).filter(el => el?.tag?.includes('.notebook-action') && el.tag.startsWith('button')).map(el => textOf(el).trim());
     await h.ZN.setup.init();
     assert.deepEqual(actions(h.active().el), rows);
+    assert.doesNotMatch(textOf(h.active().el), /OneDrive|Microsoft/i);
+    assert.equal(h.ZN.awake, null);
+    assert.equal(h.window.showDirectoryPicker, undefined);
     await h.click(button(h.active(), 'Use this phone for now'));
     assert.equal(h.meta.get(platform + 'Setup'), true);
     h.active().close();
-    assert.deepEqual(actions(h.ZN.sync.pane()), rows);
+    const settings = h.ZN.sync.pane();
+    assert.deepEqual(actions(settings), rows);
+    assert.doesNotMatch(textOf(settings), /OneDrive|Microsoft/i);
     h.ZN.sourceFolder.open();
     assert.equal(h.active().o.title, 'Sync & backup');
     assert.deepEqual(actions(h.active().el), rows);
@@ -176,7 +168,7 @@ for (const platform of ['ios', 'android']) {
     assert.equal(providers.hidden, false);
     assert.equal(open.props['aria-expanded'], 'true');
     assert.ok(button({ el: providers }, 'Open from Google Drive'));
-    assert.ok(button({ el: providers }, 'Open OneDrive notebook'));
+    assert.doesNotMatch(textOf(h.active().el), /OneDrive|Microsoft/i);
     assert.equal(!!button({ el: providers }, pcButton), platform === 'ios');
     await h.click(open);
     assert.equal(providers.hidden, true);
@@ -254,9 +246,9 @@ for (const platform of ['ios', 'android']) {
     assert.equal(h.window.listeners.get('focus').size, 0);
     assert.equal(h.document.listeners.get('visibilitychange').size, 0);
   });
-  test(platform + ': cancelling Google sign-in stops polling and leaves the OneDrive selection untouched', async () => {
+  test(platform + ': cancelling Google sign-in stops polling and keeps the previous file linked', async () => {
     const h = harness(platform, { google: method => ({ connected: false, authPending: method === 'google.status' }) });
-    const original = h.ZN.sync.dir = { name: 'Travel', displayPath: 'OneDrive/Travel' };
+    const original = h.ZN.sync.dir = { googleDrive: true, treeId: 'previous', name: 'Travel.znote.json', displayPath: 'Google Drive / Travel.znote.json' };
     h.ZN.sourceFolder.open();
     const opening = h.click(button(h.active(), 'Open from Google Drive')); await settle();
     assert.equal(h.active().o.title, 'Connect Google Drive');
@@ -264,6 +256,8 @@ for (const platform of ['ios', 'android']) {
     assert.equal(h.calls.filter(c => c.method === 'google.cancelSignIn').length, 1);
     assert.equal(h.uploads.length, 0);
     assert.equal(h.timers.size, 0);
+    assert.equal(h.window.listeners.get('focus').size, 0);
+    assert.equal(h.document.listeners.get('visibilitychange').size, 0);
     assert.equal(h.ZN.sync.dir, original);
   });
   test(platform + ': a refused Google upload does not write, and an empty listing suggests creation', async () => {
@@ -287,7 +281,7 @@ for (const platform of ['ios', 'android']) {
     assert.equal(picks, 1);
     assert.equal(h.uploads.length, 0);
     assert.ok(h.calls.every(c => c.method === 'google.status'));
-    h.ZN.sync.dir = { name: 'Connected folder' };
+    h.ZN.sync.dir = { googleDrive: true, name: 'Connected.znote.json' };
     await h.click(button(h.active(), 'Restore from backup'));
     assert.equal(picks, 1);
     h.ZN.sourceFolder.open();
@@ -295,114 +289,158 @@ for (const platform of ['ios', 'android']) {
     assert.match(textOf(h.active().el), /Stop syncing on this device before restoring/);
     assert.equal(picks, 1);
   });
-  test(platform + ': phone-first creation works even when OneDrive has no existing folders', async () => {
-    const h = harness(platform); h.ZN.sourceFolder.open();
-    const origin = h.active(); assert.equal(button(origin, 'Sync now').disabled, true);
-    const opening = h.click(button(origin, 'Create notebook in OneDrive')); await settle();
-    const picker = h.active(); assert.equal(picker.o.title, 'Create notebook in OneDrive');
-    input(picker).value = 'Travel';
-    await h.click(button(picker, 'Create notebook here')); await opening;
-    assert.match(h.confirms[0], /OneDrive \/ Travel \/ Z Note notebook/);
-    assert.match(h.confirms[0], /currently on this phone/);
-    assert.deepEqual(h.calls.filter(x => x.method === 'drive.createNotebook').map(x => x.args), [{ driveId: 'drive', itemId: 'root', name: 'Travel' }]);
-    assert.equal(h.uploads.length, 1); assert.equal(h.uploads[0].name, 'Travel'); assert.equal(origin.closed, true);
-    assert.equal(h.ZN.awake, null); assert.equal(h.calls.some(x => x.method === 'awake.set'), false);
+
+  test(platform + ': opening an existing Drive file waits for consent before replacing a link', async () => {
+    for (const confirm of [false, true]) {
+      const file = { id: 'next-file', name: 'Trip.znote.json', appProperties: { znote: 'notebook1' } };
+      const h = harness(platform, { confirm, google: method => method === 'google.status' ? { connected: true } : { files: [file] } });
+      const old = h.ZN.sync.dir = { googleDrive: true, treeId: 'prior-file', name: 'Original.znote.json' };
+      const attached = [];
+      h.ZN.sync.attach = async (dir, options) => {
+        attached.push({ id: dir.treeId, existing: options.existing, google: dir.googleDrive });
+        h.ZN.sync.dir = dir;
+        return true;
+      };
+      h.ZN.sourceFolder.open();
+      const panel = h.active();
+      await h.click(button(panel, 'Open from existing folder'));
+      const opening = h.click(button(panel, 'Open from Google Drive')); await settle();
+      assert.equal(h.active().o.title, 'Open from Google Drive');
+      assert.equal(h.ZN.sync.dir, old);
+      await h.click(button(h.active(), file.name)); await opening;
+      assert.match(h.confirms[0], /Switch to/);
+      assert.deepEqual(attached, confirm ? [{ id: file.id, existing: true, google: true }] : []);
+      assert.equal(h.ZN.sync.dir.treeId, confirm ? file.id : old.treeId);
+      assert.deepEqual(h.calls.map(x => x.method), ['google.status', 'google.list']);
+      assert.equal(h.uploads.length, 0);
+    }
   });
 
-  test(platform + ': cancelling creation confirmation sends no cloud write and keeps the existing connection', async () => {
-    const h = harness(platform, { confirm: false }); h.ZN.sourceFolder.open();
-    const origin = h.active(), opening = h.click(button(origin, 'Create notebook in OneDrive')); await settle();
-    const picker = h.active(); await h.click(button(picker, 'Create notebook here'));
-    assert.equal(h.calls.some(x => x.method === 'drive.createNotebook'), false); assert.equal(h.uploads.length, 0);
-    picker.close(); await opening; assert.equal(h.ZN.sync.dir, null);
-  });
-
-  test(platform + ': an existing-name conflict keeps the picker open and never starts notebook upload', async () => {
-    const h = harness(platform, { createError: new DOMException('That folder already exists. Choose another name.', 'InvalidModificationError') });
-    h.ZN.sourceFolder.open(); const opening = h.click(button(h.active(), 'Create notebook in OneDrive')); await settle();
-    const picker = h.active(); await h.click(button(picker, 'Create notebook here'));
-    assert.equal(picker.closed, false); assert.equal(h.uploads.length, 0); assert.match(textOf(picker.el), /already exists/);
-    assert.equal(h.calls.filter(x => x.method === 'drive.createNotebook').length, 1);
-    picker.close(); await opening;
-  });
-
-  test(platform + ': empty folders in Open existing never offer to create or upload a notebook', async () => {
-    const h = harness(platform); const pending = h.window.showDirectoryPicker().catch(e => e); await settle();
-    const picker = h.active(); assert.equal(picker.o.title, 'Choose OneDrive notebook');
-    assert.equal(button(picker, 'Use this folder').disabled, true); assert.match(textOf(picker.el), /No subfolders here/);
-    picker.close(); assert.equal((await pending).name, 'AbortError'); assert.equal(h.uploads.length, 0);
-  });
-
-  test(platform + ': closing during folder creation cannot silently discard the result', async () => {
-    let finish;
-    const h = harness(platform, { create: args => new Promise(resolve => { finish = () => resolve({ mobileHandle: true, platform, treeId: 'drive!newfolder', path: [], kind: 'directory', name: args.name, displayPath: 'OneDrive/' + args.name }); }) });
-    h.ZN.sourceFolder.open(); const origin = h.active(), opening = h.click(button(origin, 'Create notebook in OneDrive')); await settle();
-    const picker = h.active(), saving = h.click(button(picker, 'Create notebook here')); await settle();
-    input(picker).value = 'Changed after request';
-    picker.close(); assert.equal(picker.closed, false); assert.match(textOf(picker.el), /Waiting for OneDrive/);
-    finish(); await saving; await opening;
-    assert.equal(picker.closed, true); assert.equal(h.uploads.length, 1); assert.ok(h.ZN.sync.dir);
-  });
-
-  test(platform + ': timed-out folder creation becomes dismissible with uncertainty guidance and no retry', async () => {
-    const h = harness(platform, { create: () => new Promise(() => {}) });
-    h.ZN.sourceFolder.open(); const opening = h.click(button(h.active(), 'Create notebook in OneDrive')); await settle();
-    const picker = h.active(), saving = h.click(button(picker, 'Create notebook here')); await settle();
-    const entry = [...h.timers].find(([, x]) => x.ms === 180000); assert.ok(entry); h.timers.delete(entry[0]); entry[1].fn(); await saving;
-    assert.match(textOf(picker.el), /OneDrive \/ Z Note \/ Z Note notebook/); assert.match(textOf(picker.el), /may already exist/);
-    picker.close(); await opening; assert.equal(picker.closed, true); assert.equal(h.uploads.length, 0);
-    assert.equal(h.calls.filter(x => x.method === 'drive.createNotebook').length, 1);
-  });
-
-  test(platform + ': interrupted first upload explains partial-copy location and preserves the prior connection', async () => {
-    const h = harness(platform, { uploadError: new Error('Sync again') });
-    const prior = h.ZN.sync.dir = { name: 'Original' }; h.ZN.sourceFolder.open();
-    const origin = h.active(), opening = h.click(button(origin, 'Create notebook in OneDrive')); await settle();
-    const picker = h.active(); input(picker).value = 'Travel'; await h.click(button(picker, 'Create notebook here')); await opening;
-    assert.equal(h.ZN.sync.dir, prior); assert.match(textOf(origin.el), /OneDrive\/Travel \/ Z Note notebook/);
-    assert.match(textOf(origin.el), /partial copy/); assert.match(textOf(origin.el), /different new folder name/);
-    assert.doesNotMatch(textOf(origin.el), /Sync again/);
-  });
-
-  test(platform + ': missing local attachments remain actionable after first-upload failure', async () => {
-    const h = harness(platform, { uploadError: new Error('A required receipt is missing from this phone.') });
-    h.ZN.sourceFolder.open(); const origin = h.active(), opening = h.click(button(origin, 'Create notebook in OneDrive')); await settle();
-    await h.click(button(h.active(), 'Create notebook here')); await opening;
-    assert.match(textOf(origin.el), /required receipt is missing/); assert.match(textOf(origin.el), /Resolve the problem above/);
+  test(platform + ': failed first Google upload keeps the local copy and warns before retrying', async () => {
+    const h = harness(platform, { uploadError: new Error('A required receipt is missing from this phone.'),
+      google: method => method === 'google.status' ? { connected: true } : { files: [] } });
+    h.ZN.ui.prompt = async () => 'Trip';
+    await h.ZN.setup.init();
+    const panel = h.active();
+    await h.click(button(panel, 'Save on Google Drive'));
+    assert.equal(panel.closed, false);
     assert.equal(h.ZN.sync.dir, null);
+    assert.equal(h.meta.has(platform + 'Setup'), false);
+    assert.equal(h.uploads.length, 1);
+    assert.equal(h.uploads[0].name, 'Trip.znote.json');
+    assert.match(textOf(panel.el), /required receipt is missing/);
+    assert.match(textOf(panel.el), /Check Open from Google Drive before retrying/);
+    assert.equal(button(panel, 'Download backup').disabled, false);
   });
 
-  test(platform + ': temporary status failure after sign-in recovers and opens the folder picker', async () => {
-    const h = harness(platform, { connected: false, status(n, state) {
-      if (n === 5) throw new Error('Temporary status transport failure');
-      return { configured: true, connected: n >= 6, authPending: state.authPending };
+  test(platform + ': Google sign-in polling resumes first-run setup and cleans up its listeners', async () => {
+    let connected = false, authPending = false;
+    const h = harness(platform, { google(method) {
+      if (method === 'google.status') return { connected, authPending };
+      if (method === 'google.signIn') { authPending = true; return {}; }
+      if (method === 'google.list') return { files: [] };
+      throw new Error(method);
     } });
-    const pending = h.window.showDirectoryPicker().catch(e => e); await settle();
-    const signIn = h.active(); assert.equal(signIn.o.title, 'Connect OneDrive');
-    await h.click(button(signIn, 'Sign in with Microsoft')); await h.poll();
-    assert.match(textOf(signIn.el), /Checking the connection again/);
-    await h.poll(); assert.equal(signIn.closed, true); assert.equal(h.active().o.title, 'Choose OneDrive notebook');
-    assert.equal(h.document.listeners.get('visibilitychange').size, 0);
+    h.ZN.ui.prompt = async () => 'Trip';
+    await h.ZN.setup.init();
+    const panel = h.active(), saving = h.click(button(panel, 'Save on Google Drive')); await settle();
+    await h.click(button(h.active(), 'Sign in with Google'));
+    assert.equal(h.uploads.length, 0);
+    connected = true; authPending = false;
+    await h.poll(); await saving;
+    assert.equal(h.meta.get(platform + 'Setup'), true);
+    assert.equal(panel.closed, true);
+    assert.equal(h.uploads.length, 1);
+    assert.equal(h.ZN.sync.dir.googleDrive, true);
     assert.equal(h.window.listeners.get('focus').size, 0);
-    h.active().close(); await pending;
+    assert.equal(h.document.listeners.get('visibilitychange').size, 0);
+    assert.equal(h.timers.size, 0);
   });
 
-  test(platform + ': returning to the foreground refreshes a completed sign-in without waiting for a timer', async () => {
-    let complete = false;
-    const h = harness(platform, { connected: false, status(_n, state) { return { configured: true, connected: complete, authPending: state.authPending }; } });
-    const pending = h.window.showDirectoryPicker().catch(e => e); await settle();
-    const signIn = h.active(); await h.click(button(signIn, 'Sign in with Microsoft'));
-    complete = true; h.document.emit('visibilitychange'); await settle();
-    assert.equal(signIn.closed, true); assert.equal(h.active().o.title, 'Choose OneDrive notebook');
-    h.active().close(); await pending;
+  test(platform + ': managing and disconnecting a Google link consults only Google and preserves local data', async () => {
+    for (const confirm of [false, true]) {
+      const h = harness(platform, { confirm, realSync: true, google: () => ({ connected: true }) });
+      const linked = { googleDrive: true, platform, treeId: 'kept', kind: 'directory', name: 'Trip.znote.json' };
+      h.ZN.sync.dir = h.ZN.mobile.restoreHandle(linked);
+      h.ZN.sync.direct = true;
+      h.meta.set('syncLocation', { handle: linked, direct: true });
+      h.ZN.store.pages.set('note1', { title: 'Keep this' });
+      h.ZN.sourceFolder.open();
+      const panel = h.active();
+      const manage = walk(panel.el).find(el => el?.tag === 'details.notebook-manage');
+      assert.deepEqual(h.calls, []);
+      manage.open = true; manage.props.ontoggle(); await settle();
+      assert.doesNotMatch(textOf(manage), /OneDrive|Microsoft/i);
+      const disconnect = button(panel, 'Disconnect Google Drive');
+      assert.equal(disconnect.hidden, false);
+      await h.click(disconnect);
+      assert.deepEqual(h.calls.map(x => x.method), confirm ? ['google.status', 'google.signOut'] : ['google.status']);
+      assert.equal(h.meta.get('syncLocation').handle, confirm ? null : linked);
+      assert.equal(disconnect.hidden, confirm);
+      assert.equal(h.ZN.store.pages.get('note1').title, 'Keep this');
+    }
   });
 
-  test(platform + ': closing sign-in cancels pending authentication and removes recovery listeners', async () => {
-    const h = harness(platform, { connected: false }); const pending = h.window.showDirectoryPicker().catch(e => e); await settle();
-    const signIn = h.active(); await h.click(button(signIn, 'Sign in with Microsoft')); signIn.close(); await settle();
-    assert.equal((await pending).name, 'AbortError');
-    assert.equal(h.calls.filter(x => x.method === 'drive.cancelSignIn').length, 1);
-    assert.equal(h.document.listeners.get('visibilitychange').size, 0); assert.equal(h.window.listeners.get('focus').size, 0);
-    assert.equal([...h.timers.values()].filter(x => x.ms <= 3000).length, 0);
+  test(platform + ': upgrading detaches retired folder handles once without contacting any provider', async () => {
+    const old = { mobileHandle: true, platform, treeId: 'drive!old', path: [], kind: 'directory', name: 'Old', displayPath: 'OneDrive / Old' };
+    const legacy = platform === 'android' ? { androidHandle: true, treeId: old.treeId, kind: old.kind, name: old.name, path: [] } : old;
+    for (const legacyOnly of [true, false]) {
+      const meta = new Map([['syncDir', legacy], [platform + 'Setup', true]]);
+      if (!legacyOnly) meta.set('syncLocation', { handle: old, direct: true });
+      const h = harness(platform, { realSync: true, meta });
+      const page = { title: 'Keep this', photo: 'blob1' };
+      h.ZN.store.pages.set('note1', structuredClone(page));
+      assert.equal(h.ZN.mobile.restoreHandle(legacy), null);
+      await h.ZN.sync.init();
+      assert.equal(h.ZN.sync.dir, null);
+      assert.equal(h.ZN.sync.direct, false);
+      assert.equal(h.ZN.sync.state, 'none');
+      assert.equal(h.ZN.sourceFolder.info().connected, false);
+      assert.deepEqual(structuredClone(meta.get('syncLocation')), { handle: null, direct: false });
+      assert.equal(meta.get(platform + 'Setup'), true);
+      assert.deepEqual(h.ZN.store.pages.get('note1'), page);
+      assert.deepEqual(h.calls, []);
+      assert.equal(h.toasts.length, 1);
+      assert.match(h.toasts[0], /Google Drive/);
+      const reopened = harness(platform, { realSync: true, meta });
+      await reopened.ZN.sync.init();
+      assert.equal(reopened.ZN.sync.dir, null);
+      assert.deepEqual(reopened.calls, []);
+      assert.deepEqual(reopened.toasts, []);
+    }
+  });
+
+  test(platform + ': the upgrade never rewrites an unreadable Google link or a desktop folder', async () => {
+    for (const handle of [
+      { platform, mobileHandle: true, googleDrive: true, kind: 'directory', treeId: '../invalid' },
+      { platform, mobileHandle: true, googleFolder: true, kind: 'directory', treeId: '../invalid' },
+      { kind: 'directory', name: 'Desktop folder' }
+    ]) {
+      const current = { handle, direct: true };
+      const meta = new Map([['syncLocation', structuredClone(current)]]);
+      const h = harness(platform, { realSync: true, meta });
+      await h.ZN.sync.init();
+      assert.equal(h.ZN.sync.dir, null);
+      assert.equal(h.ZN.sync.direct, false);
+      assert.deepEqual(meta.get('syncLocation'), current);
+      assert.deepEqual(h.toasts, []);
+      assert.deepEqual(h.calls, []);
+    }
+  });
+
+  test(platform + ': upgrading keeps a valid Google connection even with a retired syncDir', async () => {
+    const current = { handle: { mobileHandle: true, googleDrive: true, platform, kind: 'directory',
+      treeId: 'existing-file', name: 'Trip.znote.json' }, direct: true };
+    const meta = new Map([['syncLocation', structuredClone(current)], ['syncDir', { mobileHandle: true, platform }]]);
+    const h = harness(platform, { realSync: true, meta, google: () => ({ connected: false }) });
+    await h.ZN.sync.init();
+    assert.deepEqual(meta.get('syncLocation'), current);
+    assert.equal(h.ZN.sync.dir.googleDrive, true);
+    assert.equal(h.ZN.sync.dir.treeId, 'existing-file');
+    assert.equal(h.ZN.sync.direct, true);
+    assert.equal(h.ZN.sync.state, 'locked');
+    assert.equal(h.ZN.sourceFolder.info().notebookPath, 'Google Drive / Trip.znote.json');
+    assert.deepEqual(h.calls.map(x => x.method), ['google.status']);
+    assert.deepEqual(h.toasts, []);
   });
 }

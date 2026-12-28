@@ -83,6 +83,8 @@ test('Apple and Play offer privacy and support without a cloud connection', asyn
     env.ZN.ui = { modal: options => options };
     const modal = env.ZN.mobile.openPrivacy();
     assert.match(textOf(modal.body[1]), /all your notebooks/);
+    assert.match(textOf(modal.body[1]), /Google Drive/);
+    assert.doesNotMatch(modal.body.map(textOf).join(' '), /OneDrive|Microsoft/i);
     const group = modal.body.find(item => item.tag === 'div.set-actions');
     assert.deepEqual(group.children.map(textOf), ['Privacy policy', 'Support']);
     for (const button of group.children) await button.attributes.onclick();

@@ -94,8 +94,11 @@ try {
     $minSdk = $manifest.manifest.'uses-sdk'.GetAttribute('minSdkVersion', $androidNamespace)
     $debuggable = $manifest.manifest.application.GetAttribute('debuggable', $androidNamespace)
     $label = $manifest.manifest.application.GetAttribute('label', $androidNamespace)
-    if ($package -ne 'io.github.zweeee.znote' -or $versionName -cne '2.8.0' -or [int]$versionCode -ne 2080007 -or $label -cne 'Z Note' -or $targetSdk -ne '36' -or $minSdk -ne '26' -or $debuggable -notin @('', 'false')) {
+    if ($package -ne 'io.github.zweeee.znote' -or $versionName -cne '2.8.0' -or [int]$versionCode -ne 2080008 -or $label -cne 'Z Note' -or $targetSdk -ne '36' -or $minSdk -ne '26' -or $debuggable -notin @('', 'false')) {
         throw 'The signed AAB has an unexpected application identity, version, SDK level or debugging flag.'
+    }
+    if ($manifest.OuterXml -match 'android:scheme="io.github.zweeee.znote"|android:host="auth"') {
+        throw 'The retired Microsoft sign-in callback is still registered.'
     }
     # Force Java to verify each signed entry and match the actual upload certificate.
     $verificationDirectory = Join-Path $buildDirectory 'bundle-validation'
@@ -134,21 +137,14 @@ public class VerifyBundleSignature {
     & $java -cp $verificationDirectory VerifyBundleSignature $aab $publicCertificate
     if ($LASTEXITCODE -ne 0) { throw 'The signed bundle did not pass certificate and entry verification.' }
     $nativeClasses = Join-Path $buildDirectory 'app\intermediates\javac\release\compileReleaseJavaWithJavac\classes'
-    & $javac -cp "$androidJar;$nativeClasses" -d $verificationDirectory (Join-Path $androidDirectory 'tests\OneDriveClientValidationTest.java') (Join-Path $androidDirectory 'tests\GoogleDriveValidationTest.java')
+    & $javac -cp "$androidJar;$nativeClasses" -d $verificationDirectory (Join-Path $androidDirectory 'tests\GoogleDriveValidationTest.java')
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the native validation checks.' }
-    $nativeCheckOutput = @(& $java -cp "$androidJar;$nativeClasses;$verificationDirectory" io.github.zweeee.znote.OneDriveClientValidationTest)
-    $nativeCheckExitCode = $LASTEXITCODE
-    $nativeCheckOutput | ForEach-Object { Write-Host $_ }
-    if ($nativeCheckExitCode -ne 0) { throw 'Native validation checks failed.' }
-    $nativeCheckSummary = @($nativeCheckOutput | Select-String -Pattern '^OneDrive client validation: ([1-9][0-9]*) checks passed\.$')
-    if ($nativeCheckSummary.Count -ne 1) { throw 'Native validation did not report one unambiguous positive check count.' }
-    $nativeCheckCount = [int]$nativeCheckSummary[0].Matches[0].Groups[1].Value
     $googleOutput = @(& $java -cp "$androidJar;$nativeClasses;$verificationDirectory" io.github.zweeee.znote.GoogleDriveValidationTest)
     if ($LASTEXITCODE -ne 0) { throw 'Native Google Drive checks failed.' }
     $googleOutput | ForEach-Object { Write-Host $_ }
     $googleSummary = @($googleOutput | Select-String -Pattern '^Google Drive client validation: ([1-9][0-9]*) checks passed\.$')
     if ($googleSummary.Count -ne 1) { throw 'Missing Google Drive check count.' }
-    $nativeCheckCount += [int]$googleSummary[0].Matches[0].Groups[1].Value
+    $nativeCheckCount = [int]$googleSummary[0].Matches[0].Groups[1].Value
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($aab)
     $sourceHashes = @{}
@@ -175,6 +171,8 @@ public class VerifyBundleSignature {
         $webVersion = Get-Content -LiteralPath (Join-Path $generatedAssets 'www\app\js\version.js') -Raw
         if (-not $webVersion.Contains("window.ZN.version = '2.8.0';")) { throw 'Unexpected mobile UI version.' }
         if (-not $bridge.Contains("window.ZNoteMobileConfig.distribution = 'google-play'")) { throw 'The Google Play update routing flag is missing.' }
+        $mobile = Get-Content -LiteralPath (Join-Path $generatedAssets 'www\app\js\mobile.js') -Raw
+        if ($bridge.Contains('redirectURI') -or $mobile -match "['`"]drive\.") { throw 'The bundled app still invokes the retired cloud bridge.' }
     } finally { $archive.Dispose() }
     $destination = Join-Path $outputDirectory ("Z-Note-Android-$versionName-Play.aab")
     Copy-Item -LiteralPath $aab -Destination $destination -Force

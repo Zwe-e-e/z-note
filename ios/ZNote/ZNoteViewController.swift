@@ -1,6 +1,5 @@
 import UIKit
 import WebKit
-import AuthenticationServices
 import CoreFoundation
 
 @MainActor
@@ -8,7 +7,6 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
                                  WKScriptMessageHandler, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     private var web: WKWebView!
     private let assets = BundledAssets()
-    private lazy var drive = OneDriveClient(presentationAnchor: { [weak self] in self?.view.window })
     private var google: GoogleDriveClient?
     private var awake = false
     private var foreground = false
@@ -86,7 +84,6 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
     func close() {
         UIApplication.shared.isIdleTimerDisabled = false
-        drive.close()
         google?.close()
         cancelExports(message: "File save cancelled.")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "ZNoteIOS")
@@ -119,7 +116,6 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 
     private func dispatch(_ method: String, _ args: [String: Any]) async throws -> Any {
-        if method.hasPrefix("drive.") { return try await drive.handle(method: method, args: args) }
         if method.hasPrefix("google.") {
             let client = google ?? GoogleDriveClient(presentationAnchor: { [weak self] in self?.view.window })
             google = client

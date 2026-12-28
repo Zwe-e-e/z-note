@@ -2,5 +2,5 @@
 (function () {
   'use strict';
   if (!window.ZNoteAndroid || typeof window.ZNoteAndroid.postMessage !== 'function') return;
-  window.ZNoteMobileConfig = { platform: 'android', bridge: window.ZNoteAndroid, redirectURI: 'io.github.zweeee.znote://auth' };
+  window.ZNoteMobileConfig = { platform: 'android', bridge: window.ZNoteAndroid };
 })();

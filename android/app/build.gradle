@@ -19,7 +19,7 @@ android {
         applicationId 'io.github.zweeee.znote'
         minSdk 26
         targetSdk 36
-        versionCode 2080007
+        versionCode 2080008
         versionName '2.8.0'
     }
     compileOptions {
