@@ -1,9 +1,37 @@
 Z NOTE - PORTABLE BROWSER APP
-Version 2.8.0 - released 3 December 2026
+Version 2.9.0 - Windows portable build
 Check your installed version at the bottom of the sidebar or in Style & data.
 Use "Check for updates" in the sidebar or Style & data > Updates.
 
-NEW IN 2.8.0 - BOOKING DATES, YOUR LOGO AND BACKUP FIXES
+NEW IN 2.9.0 - SYNC AN EXISTING GOOGLE DRIVE FOLDER WITH IPHONE
+1. Before switching, finish your current sync. Use Style & data > Sync &
+   backup to download a backup. Keep your previous folder as a separate copy.
+2. In Google Drive on the web, check that My Drive contains one real folder
+   called "Z Note notebook". Keep its pages, images and deleted subfolders,
+   even if empty. This option opens an existing folder. A shortcut, backup
+   file or mobile single-file notebook uses a different format.
+3. On Windows, launch Z Note.exe from your usual location and choose Source
+   folder > Connect Google Drive > Sign in with Google. Google Drive for
+   desktop is optional. The Windows launcher handles the connection.
+4. Sign in with the account that holds the folder. Google requests full
+   Drive permission. Z Note limits folder sync to the notebook above.
+   Review the location, then choose Open folder. If asked, download a backup
+   first. "Combine both" syncs ALL local notebooks, photos, receipts, trash
+   and deletion records. Only proceed if you can share these with that account.
+5. Press Sync now and wait for success. On iPhone, use Cloud sync > Open PC
+   folder in Google Drive with the same account. Sync before switching devices.
+   The newer copy of a page wins, so edit on one device at a time.
+
+Offline edits stay local until you sync again. Each file can be up to 100 MiB.
+Signing out stops Google Drive sync on this PC and keeps local and cloud copies.
+You can reconnect the old folder later. Changes do not sync to both locations.
+
+This ZIP contains no Google credentials. Setup is per Windows user. On a new
+PC, use the trusted Desktop app OAuth client JSON for a Google Cloud project
+with the Drive API enabled, stored outside synced folders. During testing,
+the Google account must be a test user of that project.
+
+INCLUDED SINCE 2.8.0 - BOOKING DATES, YOUR LOGO AND BACKUP FIXES
 In Add expense or Edit expense, tick "Add start and end dates" for hotel stays,
 bookings or services. Choose both dates; the end must be on or after the start.
 The range appears below the expense title and stays with its receipts through
@@ -32,7 +60,7 @@ when you ask in a Codex chat. The full portable ZIP includes the installer.
 Normal note-taking needs no Codex installation or AI account.
 
 Already using automatic updates? The automatic update package contains only
-the core app. Download the full v2.8.0 portable ZIP to get
+the core app. Download the full v2.9.0 portable ZIP to get
 the optional Codex installer. You can extract it into a separate folder just
 to run the installer. Continue opening your updated Z Note app from its
 usual location to keep using your notes and source-folder settings.
@@ -251,7 +279,7 @@ person creates their own notebook. Do not share your working folder or your
 "Z Note notebook" folder unless you intend to share its private contents.
 
 Click "Check for updates" to compare your version with the latest stable
-GitHub release. Internet access is needed only for the check and download.
+GitHub release. Checks, downloads and Google Drive sync need internet access.
 If the check fails, retry later or use the official releases page. Your notes,
 pictures and source-folder path are not sent to GitHub.
 
@@ -281,11 +309,11 @@ Z Note windows and keep this window open while it works. Z Note saves a recovery
 backup, shows its path, verifies the download and updates the application files
 in place. Notes, pictures, source-folder settings and display settings are kept.
 
-The v2.8.0 automatic update includes the icon launcher and AI connection panel.
+The v2.9.0 automatic update includes the icon launcher and AI connection panel.
 Its 38 core application files match the full portable download. The optional
 Codex installer is included only in the full 49-file portable ZIP.
 For direct HTML use, save a backup and use the manual copy steps above with
-the full v2.8.0 ZIP, keeping the original app location, notebook and backups.
+the full v2.9.0 ZIP, keeping the original app location, notebook and backups.
 
 Keep the recovery backup until you have checked your notes. If the update
 result cannot be confirmed, follow the instruction to close and reopen the

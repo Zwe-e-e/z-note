@@ -445,7 +445,7 @@
     }
     saveEl = h('span.save-state.quiet', 'saved');
     const right = h('div.top-right', saveEl, ZN.sync && ZN.sync.dir ? ZN.sync.chip() : null,
-      ZN.awake ? ZN.awake.button() : null,
+      !(ZN.mobile || ZN.android) && ZN.awake ? ZN.awake.button() : null,
       h('button.btn.sm', { type: 'button', 'data-tip': (ZN.mobile || ZN.android) ? 'Add a photo or screenshot' : 'Capture part of your screen|Alt S', onclick: e => ZN.snip && ZN.snip.menu(e.currentTarget) }, ZN.icon('snip', 15), (ZN.mobile || ZN.android) ? 'Add image' : 'Snip'));
     if (page && page.type !== 'notebook') {
       right.append(h('button.ibtn' + (page.fav ? '.fav-on' : ''), {

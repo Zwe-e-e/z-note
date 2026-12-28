@@ -398,7 +398,7 @@
       const off = S.on(event, () => { if (stats.isConnected) recount(); else off(); });
     }
     return h('div.settings',
-      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this phone. Connect OneDrive to sync the same notebook with your PC. Save a backup file from time to time.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
+      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this phone. Use Cloud sync to connect a notebook and save a separate backup from time to time.' : 'inside this browser’s storage on this PC. Connect Google Drive directly or choose a local sync folder, including OneDrive. Keep a separate backup.'),
       stats,
       ZN.sync ? ZN.sync.pane() : null,
       h('div.set-group', h('h3', 'Backup file'),
@@ -487,5 +487,5 @@
     show(panes[tab] ? tab : 'style');
   }
 
-  ZN.settings = { open, applyStyle, setStyle, exportAll, importData, download, normalizePage, logoURL };
+  ZN.settings = { open, applyStyle, setStyle, exportAll, importData, download, pickBackupFile, normalizePage, logoURL };
 })();

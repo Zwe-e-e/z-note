@@ -15,6 +15,7 @@
   function open() {
     if (dialog) { dialog.el.querySelector('button').focus(); return dialog; }
     const canUseFolder = !!(ZN.sync && ZN.sync.supported && !S.memoryOnly);
+    const canUseDrive = !!(ZN.desktopDrive && !S.memoryOnly);
     const status = h('p.setup-status', { role: 'status', 'aria-live': 'polite' });
     const controls = h('div.setup-actions');
     let busy = false;
@@ -28,14 +29,17 @@
       if (dialog) dialog.el.setAttribute('aria-busy', String(value));
     }
 
-    async function chooseFolder(existing) {
+    async function chooseFolder(mode) {
       if (busy) return;
+      const google = mode === 'google';
       setBusy(true);
-      status.textContent = 'Choose a folder in the browser’s folder picker…';
+      status.textContent = google ? 'Checking Google Drive…' : 'Choose a folder in the browser’s folder picker…';
       try {
         // Call immediately from this click, before awaiting any other work.
-        const ok = await (existing === true ? ZN.sync.openExisting() : ZN.sync.link());
+        const ok = await (google ? ZN.desktopDrive.openFolder(message => { status.textContent = message; })
+          : mode === 'existing' ? ZN.sync.openExisting() : ZN.sync.link());
         if (!ok) {
+          if (google) { status.textContent = 'Google Drive was not selected.'; return; }
           status.textContent = ZN.sync.state === 'error'
             ? 'The folder was selected, but the first save did not finish. Check the folder and try again.'
             : ZN.sync.state === 'locked'
@@ -47,7 +51,8 @@
         // secondary preference cannot be saved, the handle still skips setup.
         try { await remember('folder'); } catch (e) { console.warn('[Z Note] setup preference', e); }
         dialog.close();
-        ui.toast('Your source folder is ready. Z Note will keep your notebook in “' + ZN.sync.dir.name + '”' + (ZN.sync.direct ? '.' : ' / Z Note notebook.'));
+        ui.toast(google ? 'Google Drive connected. Keep Z Note open while changes sync.'
+          : 'Your source folder is ready. Z Note will keep your notebook in “' + ZN.sync.dir.name + '”' + (ZN.sync.direct ? '.' : ' / Z Note notebook.'));
       } catch (e) {
         status.textContent = e && e.name === 'AbortError'
           ? 'No folder selected. You can try again or use browser storage.'
@@ -77,11 +82,14 @@
     }
 
     if (canUseFolder) controls.append(h('button.btn.primary', {
-      type: 'button', autofocus: true, onclick: () => chooseFolder(false)
+      type: 'button', autofocus: true, onclick: () => chooseFolder('new')
     }, ZN.icon('folder', 17), 'Choose source folder'));
     if (canUseFolder) controls.append(h('button.btn', {
-      type: 'button', onclick: () => chooseFolder(true)
+      type: 'button', onclick: () => chooseFolder('existing')
     }, ZN.icon('folder', 17), 'Open existing notebook…'));
+    if (canUseDrive) controls.append(h('button.btn', {
+      type: 'button', onclick: () => chooseFolder('google')
+    }, 'Connect Google Drive'));
     controls.append(h('button.btn' + (canUseFolder ? '.quiet' : '.primary'), {
       type: 'button', autofocus: !canUseFolder, onclick: browserOnly
     }, S.memoryOnly ? 'Continue for this session' : 'Use browser storage'));
@@ -99,6 +107,7 @@
           : canUseFolder
             ? h('p.modal-text', 'Your notebook stays in this browser and the folder you choose. Use the same OneDrive or shared network folder on each PC. Press Sync now before switching PCs, wait for the folder service to finish, and sync again on the other PC.')
             : h('p.modal-text', 'This browser cannot save directly to a folder. You can use browser storage and download backup files, or open Z Note in desktop Chrome or Edge to choose a source folder.'),
+        canUseDrive ? h('p.setup-hint', 'Connect Google Drive to open the existing My Drive → Z Note notebook folder used by your iPhone. No Google Drive desktop app is needed.') : null,
         !S.memoryOnly ? h('p.setup-hint', 'Browser storage belongs to this browser on this device. Clearing site data removes it, so keep a folder copy or download backups in Style & data → Sync & backup.') : null,
         status, controls,
         h('p.setup-later', 'You can manage your source folder later in Style & data → Sync & backup.')

@@ -6,6 +6,7 @@
   let current = null, saved = null, version = 0, initialized = false, watching = false, control = null;
   let writes = Promise.resolve();
   const dir = () => ZN.sync && ZN.sync.dir;
+  const isGoogle = handle => !!(handle?.googleFolder || handle?.googleDrive);
 
   function normalize(value) {
     let path = String(value || '').trim();
@@ -22,6 +23,10 @@
   function info() {
     const handle = dir();
     if (!handle) return { connected: false, folderName: '', parentPath: '', notebookPath: S.memoryOnly ? 'Temporary session (not saved)' : 'Browser storage only', fullPath: false };
+    if (isGoogle(handle)) {
+      const notebookPath = 'Google Drive / My Drive / ' + SUB;
+      return { connected: true, google: true, folderName: SUB, parentPath: notebookPath, notebookPath, fullPath: true, direct: true };
+    }
     const fullPath = !!(saved && saved.handle === handle);
     const parentPath = fullPath ? saved.path : handle.name;
     const direct = !!(ZN.sync && ZN.sync.direct);
@@ -35,7 +40,7 @@
     if (control) {
       const value = info();
       control.querySelector('.source-folder-value').textContent = value.notebookPath;
-      control.title = value.notebookPath + (value.fullPath ? ' (saved display path)' : '');
+      control.title = value.notebookPath + (value.fullPath && !value.google ? ' (saved display path)' : '');
       control.setAttribute('aria-label', 'Source folder: ' + value.notebookPath + '. Show folder details.');
     }
     S.emit('sourcefolder');
@@ -44,7 +49,7 @@
     const handle = current = dir(), attempt = ++version;
     saved = null;
     paint();
-    if (!handle || S.memoryOnly) return;
+    if (!handle || isGoogle(handle) || S.memoryOnly) return;
     try {
       const record = await db.get('meta', KEY);
       if (!record || !record.handle || typeof record.path !== 'string') return;
@@ -65,6 +70,7 @@
     try { path = normalize(value); } catch (e) { return Promise.reject(e); }
     const handle = dir(), attempt = ++version;
     if (!handle) return Promise.reject(new Error('Connect a source folder first.'));
+    if (isGoogle(handle)) return Promise.reject(new Error('The Google Drive folder has a fixed location.'));
     if (S.memoryOnly) return Promise.reject(new Error('This browser cannot remember a folder path in this session.'));
     return write(async () => {
       if (handle !== dir()) throw new Error('The source folder changed. Open its details again.');
@@ -104,6 +110,13 @@
   function syncInstructions() {
     const value = info();
     if (!value.connected || !value.fullPath) return '';
+    if (value.google) return [
+      value.notebookPath,
+      'Use the same Google account on both devices. Google Drive for desktop is optional.',
+      'On Windows, open Z Note.exe → Source folder → Connect Google Drive.',
+      'On iPhone, choose Cloud sync → Open PC folder in Google Drive.',
+      'Sync and wait for it to finish before switching devices. Sync again on the other device before editing.'
+    ].join('\n');
     const location = sharedLocation(value);
     return [
       'Z Note notebook',
@@ -152,33 +165,90 @@
     const edit = h('button.btn.sm.quiet', { type: 'button', onclick: () => { editing = !editing; render(); if (editing) input.focus(); } }, 'Edit path');
     const label = h('span', 'Selected folder’s full path');
     const editor = h('div.source-path-edit', h('label.source-path-label', label, input), save);
-    const panel = h('div.source-path-summary', h('b', 'Folder on this PC'), pathBox, hint,
+    const title = h('b');
+    const panel = h('div.source-path-summary', title, pathBox, hint,
       h('div.set-actions', copy, copyInstructions, edit), shared, otherPC, editor, status);
     function render() {
       const value = info(), handle = dir();
       if (bound !== handle) { bound = handle; dirty = false; editing = !value.fullPath; status.textContent = ''; }
+      title.textContent = value.google ? 'Google Drive folder' : 'Folder on this PC';
       pathBox.textContent = value.connected ? value.notebookPath : 'No source folder connected';
       if (!dirty) input.value = value.fullPath ? value.parentPath : '';
-      hint.textContent = !value.connected ? 'Choose a sync folder below to keep a folder copy of your notebook.'
+      hint.textContent = value.google ? 'On iPhone, choose Cloud sync → Open PC folder in Google Drive with the same Google account.'
+        : !value.connected ? 'Choose a sync folder below to keep a folder copy of your notebook.'
         : value.fullPath ? 'Saved full path on this PC. If you move or rename this folder, edit the displayed path here.'
         : 'Full path not saved yet. Browsers hide it; copy the selected folder’s address from File Explorer and paste it below once.';
       shared.textContent = sharedLocation(value);
       shared.hidden = !shared.textContent;
-      otherPC.hidden = !value.fullPath;
-      otherPC.textContent = shared.textContent
+      otherPC.hidden = !value.fullPath || !!value.google;
+      otherPC.textContent = value.google ? '' : shared.textContent
         ? 'On another PC, find this location inside the same OneDrive account. The drive letter and user folder may differ. Use Open existing notebook to connect it there.'
         : 'On another PC, use Open existing notebook and select the same notebook in your shared folder. Its local path may differ.';
       label.textContent = 'Full path of selected folder “' + value.folderName + '”';
       copy.disabled = !value.fullPath;
       copyInstructions.disabled = !value.fullPath;
-      edit.hidden = !value.fullPath;
+      edit.hidden = !value.fullPath || !!value.google;
       edit.textContent = editing ? 'Hide path editor' : 'Edit path';
-      editor.hidden = !value.connected || value.fullPath && !editing && !dirty;
+      editor.hidden = !!value.google || !value.connected || value.fullPath && !editing && !dirty;
       input.disabled = busy || S.memoryOnly;
       save.disabled = busy || S.memoryOnly || !value.connected;
     }
     render();
     const off = S.on('sourcefolder', () => { if (panel.isConnected) render(); else off(); });
+    return panel;
+  }
+  // Both desktop dialogs offer Drive even when a local source is active.
+  function drivePanel(changed) {
+    if (S.memoryOnly || !('desktopDrive' in ZN)) return null;
+    const drive = ZN.desktopDrive;
+    if (!drive) return h('p.set-note', ZN.sync.googleLaunchHint);
+    const status = h('p.set-note', { role: 'status', 'aria-live': 'polite' });
+    let pending = false, connected = false, bound = dir();
+    const run = fn => async () => {
+      if (pending) return;
+      pending = true;
+      status.textContent = '';
+      render();
+      try {
+        if (await fn() && changed && panel.isConnected) changed();
+      } catch (e) { status.textContent = e.name === 'AbortError' ? '' : e.message || String(e); }
+      finally { pending = false; render(); checkAccount(); }
+    };
+    const connect = h('button.btn', { type: 'button', onclick: run(async () => {
+      status.textContent = 'Checking Google Drive…';
+      const ok = await drive.openFolder(message => { status.textContent = message; });
+      status.textContent = ok ? 'Google Drive connected. Keep Z Note open while changes sync.' : '';
+      return ok;
+    }) }, 'Connect Google Drive');
+    const signOut = h('button.btn.quiet', { type: 'button', onclick: run(async () => {
+      const source = dir();
+      if (!await ZN.ui.confirm(isGoogle(source)
+        ? 'Stop Google Drive sync on this PC and sign out? Local notes and the Drive folder will stay in place.'
+        : 'Sign out of Google Drive on this PC? Your current notebook location will stay the same.',
+      { title: 'Sign out of Google Drive?', ok: 'Sign out' })) return false;
+      await ZN.sync.signOutGoogle(source);
+      connected = false;
+      status.textContent = 'Signed out of Google Drive.';
+      return true;
+    }) }, 'Sign out of Google Drive');
+    const panel = h('div.source-path-summary',
+      h('p.set-note', 'Sync the existing My Drive → Z Note notebook folder directly with your iPhone. No Google Drive desktop app is needed.'),
+      h('div.set-actions', connect, signOut), status);
+    function render() {
+      const active = isGoogle(dir());
+      connect.hidden = active && ZN.sync.state !== 'locked';
+      signOut.hidden = !active && !connected;
+      connect.disabled = signOut.disabled = pending;
+    }
+    function checkAccount() {
+      drive.status().then(state => { connected = !!state.folderConnected; render(); }).catch(() => {});
+    }
+    render(); checkAccount();
+    const off = S.on('sync', () => {
+      if (!panel.isConnected) { off(); return; }
+      if (bound !== dir()) { bound = dir(); status.textContent = ''; checkAccount(); }
+      render();
+    });
     return panel;
   }
   function open() {
@@ -187,7 +257,7 @@
     const fail = e => { status.textContent = e.message || String(e); };
     let busy = false;
     const actions = h('div.set-actions',
-      value.connected && ZN.sync.supported ? h('button.btn.sm', { type: 'button', onclick: async () => {
+      value.connected && !value.google && ZN.sync.supported ? h('button.btn.sm', { type: 'button', onclick: async () => {
         if (handle !== dir()) { fail(new Error('The source folder changed. Close this dialog and open it again.')); return; }
         try {
           // Opens at the existing granted folder. Its result is deliberately
@@ -197,7 +267,7 @@
         } catch (e) { if (e.name !== 'AbortError') fail(e); }
       } }, 'Locate folder') : null);
     let dialog;
-    if (ZN.sync && ZN.sync.supported && !S.memoryOnly) {
+    if (ZN.sync && (ZN.sync.supported || value.google) && !S.memoryOnly) {
       if (value.connected) actions.append(h('button.btn.sm', { type: 'button', onclick: async () => {
         if (busy) return;
         if (handle !== dir()) { fail(new Error('The source folder changed. Close this dialog and open it again.')); return; }
@@ -205,24 +275,26 @@
         status.textContent = 'Syncing this notebook…';
         try {
           const ok = await ZN.sync.now();
-          status.textContent = ok ? 'Notebook synced. Wait for OneDrive to finish before switching PCs.' : 'Sync did not finish. ' + ZN.sync.statusText() + '.';
+          status.textContent = ok ? (value.google ? 'Notebook synced with Google Drive.' : 'Notebook synced. Wait for the folder service to finish before switching PCs.') : 'Sync did not finish. ' + ZN.sync.statusText() + '.';
         } catch (e) { fail(e); }
         finally { busy = false; }
       } }, ZN.icon('sync', 15), 'Sync now'));
-      actions.append(h('button.btn.sm', { type: 'button', onclick: async () => {
+      if (ZN.sync.supported) actions.append(h('button.btn.sm', { type: 'button', onclick: async () => {
         if (busy) return;
         busy = true;
         try {
           if (await ZN.sync.openExisting()) { dialog.close(); open(); }
         } catch (e) { if (e.name !== 'AbortError') fail(e); }
         finally { busy = false; }
-      } }, ZN.icon('folder', 15), 'Open existing notebook…'));
+      } }, ZN.icon('folder', 15), value.google ? 'Open a local notebook…' : 'Open existing notebook…'));
     }
     dialog = ZN.ui.modal({ title: 'Source folder', width: 590,
       body: [
         pathPanel(), actions,
         value.connected ? h('p.set-note', 'Sync: ' + ZN.sync.statusText() + '.') : null,
-        h('p.set-note', 'On another PC, use Open existing notebook and select the same notebook in OneDrive or a shared network folder. You can choose “Z Note notebook” itself or its parent. Each PC must allow folder access. Sync on the first PC, wait for the folder service to finish, then sync on the other PC.'),
+        value.google ? h('p.set-note', 'Sync before switching devices and again before editing. When two devices change the same page, the newer version wins.') :
+          h('p.set-note', 'On another PC, use Open existing notebook and select the same notebook in OneDrive or a shared network folder. You can choose “Z Note notebook” itself or its parent. Each PC must allow folder access. Sync on the first PC, wait for the folder service to finish, then sync on the other PC.'),
+        drivePanel(() => { dialog.close(); open(); }),
         status,
         h('button.btn.quiet', { type: 'button', onclick: () => { dialog.close(); ZN.settings.open('data'); } }, value.connected ? 'Manage source folder & backups' : 'Choose a source folder')
       ], buttons: [{ label: 'Done', primary: true }]
@@ -234,5 +306,5 @@
     ensureWatching();
     await refresh();
   }
-  ZN.sourceFolder = { init, refresh, info, setPath, clearPath, button, pathPanel, syncInstructions, open };
+  ZN.sourceFolder = { init, refresh, info, setPath, clearPath, button, pathPanel, drivePanel, syncInstructions, open };
 })();

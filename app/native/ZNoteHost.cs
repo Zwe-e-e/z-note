@@ -1,6 +1,6 @@
 // Z Note's portable Windows host. No installation, registry entries or power-plan changes.
 // The browser retains its existing file:// URL/storage; this loopback channel exposes
-// keep-awake commands and a separate backup-first application updater.
+// keep-awake, backup-first updates and an optional Google Drive connection.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -128,8 +128,9 @@ namespace ZNote.NativeHost
                     client.NoDelay = true;
                     client.SendTimeout = IoTimeoutMilliseconds;
                     NetworkStream stream = client.GetStream();
-                    bool update;
-                    if (!Handshake(stream, out update)) return;
+                    bool update, drive;
+                    if (!Handshake(stream, out update, out drive)) return;
+                    if (drive) { ServeDrive(client, stream); return; }
                     if (update) { ServeUpdate(client, stream); return; }
                     SendState(stream, awake, null);
                     long lastPing = clock.ElapsedMilliseconds, pongDue = 0;
@@ -224,9 +225,39 @@ namespace ZNote.NativeHost
             }
         }
 
-        private bool Handshake(NetworkStream stream, out bool update)
+        private void ServeDrive(TcpClient client, NetworkStream stream)
+        {
+            using (DriveSession session = new DriveSession(page))
+            {
+                while (!disposed)
+                {
+                    if (!client.Client.Poll(500000, SelectMode.SelectRead)) continue;
+                    Frame frame = ReadFrame(stream, 65535);
+                    if (frame.Opcode == 8) { ValidateClose(frame.Payload); SendFrame(stream, 8, frame.Payload); return; }
+                    if (frame.Opcode == 9) { SendFrame(stream, 10, frame.Payload); continue; }
+                    if (frame.Opcode == 10) continue;
+                    string command;
+                    try { command = new UTF8Encoding(false, true).GetString(frame.Payload); }
+                    catch (DecoderFallbackException) { throw new ProtocolException(1007); }
+                    byte[] reply = session.Handle(command);
+                    if (reply.Length > 65535)
+                    {
+                        // A complete notebook listing can exceed a 16-bit frame.
+                        byte[] header = new byte[10];
+                        header[0] = 129; header[1] = 127;
+                        Array.Copy(BitConverter.GetBytes(IPAddress.HostToNetworkOrder((long)reply.Length)), 0, header, 2, 8);
+                        stream.Write(header, 0, header.Length);
+                        stream.Write(reply, 0, reply.Length);
+                    }
+                    else SendFrame(stream, 1, reply);
+                }
+            }
+        }
+
+        private bool Handshake(NetworkStream stream, out bool update, out bool drive)
         {
             update = false;
+            drive = false;
             MemoryStream bytes = new MemoryStream();
             Stopwatch deadline = Stopwatch.StartNew();
             int matched = 0;
@@ -250,7 +281,8 @@ namespace ZNote.NativeHost
             if (request.Length != 3 || request[0] != "GET" || request[2] != "HTTP/1.1")
                 return Reject(stream, "400 Bad Request");
             update = SameText(request[1], "/update/" + token);
-            if (!update && !SameText(request[1], "/awake/" + token)) return Reject(stream, "403 Forbidden");
+            drive = automaticUpdates && SameText(request[1], "/drive/" + token);
+            if (!drive && !update && !SameText(request[1], "/awake/" + token)) return Reject(stream, "403 Forbidden");
             Dictionary<string, string> headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 1; i < lines.Length - 2; i++)
             {

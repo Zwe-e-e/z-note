@@ -38,16 +38,18 @@ $generated = @{
 $aiFiles = @('app/js/ai-commands.js', 'app/js/ai.js')
 $aiCount = @($aiFiles | Where-Object { [IO.File]::Exists((Join-Path $projectRoot $_)) }).Count
 if ($aiCount -gt 0 -and $aiCount -ne 2) { throw 'Incomplete AI source modules.' }
-if ($aiCount -eq 2) {
+$bundleFiles = @('app/js/google-drive.js','app/js/drive-native.js')
+if ($aiCount -eq 2) { $bundleFiles += $aiFiles }
+if ($bundleFiles.Count -gt 0) {
     $html = [IO.File]::ReadAllText((Join-Path $projectRoot 'Z Note.html'))
-    foreach ($relative in $aiFiles) {
+    foreach ($relative in $bundleFiles) {
         $tag = '<script\s+src=["'']' + [regex]::Escape($relative) + '["'']\s*></script>\s*'
         if ([regex]::Matches($html, $tag).Count -ne 1) { throw "Expected one source script tag: $relative" }
         $html = [regex]::Replace($html, $tag, '')
     }
     $generated['Z Note.html'] = $utf8.GetBytes($html)
     $bundle = [Text.StringBuilder]::new()
-    foreach ($relative in ($aiFiles + @('app/js/main.js'))) {
+    foreach ($relative in ($bundleFiles + @('app/js/main.js'))) {
         if ($bundle.Length -gt 0) { [void]$bundle.Append("`n") }
         [void]$bundle.Append("/* Portable bundle: $relative */`n")
         [void]$bundle.Append([IO.File]::ReadAllText((Join-Path $projectRoot $relative)))

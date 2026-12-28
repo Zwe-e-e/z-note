@@ -109,23 +109,28 @@ foreach ($relative in $files) {
     $sourcePaths[$relative] = $sourcePath
 }
 
-# Keep the updater's historical 38 runtime paths. AI source modules remain
-# separate during development, but are bundled before main.js in both archives.
+# Keep the updater's historical 38 runtime paths. Drive and AI source modules
+# remain separate during development, but are bundled before main.js in both archives.
 # Optional Codex installer files are deliberately absent from update archives.
 $html = [IO.File]::ReadAllText((Join-Path $projectRoot 'Z Note.html'))
+$driveSources = @('app/js/google-drive.js', 'app/js/drive-native.js')
 $aiSources = @('app/js/ai-commands.js', 'app/js/ai.js')
 $aiSourceCount = @($aiSources | Where-Object { [IO.File]::Exists((Join-Path $projectRoot $_)) }).Count
 if ($aiSourceCount -gt 0 -and $aiSourceCount -ne $aiSources.Count) { throw 'Both AI source modules are required for packaging.' }
-if ($aiSourceCount -gt 0) {
-    $scriptSequence = '<script\s+src=["'']app/js/ai-commands\.js["'']\s*></script>\s*<script\s+src=["'']app/js/ai\.js["'']\s*></script>\s*(?=<script\s+src=["'']app/js/main\.js["'']\s*></script>)'
-    if ([regex]::Matches($html, $scriptSequence).Count -ne 1) { throw 'AI scripts must appear once, in dependency order, immediately before main.js.' }
-    $html = [regex]::Replace($html, $scriptSequence, '')
-    $generated['Z Note.html'] = $utf8.GetBytes($html)
-    $parts = foreach ($relative in ($aiSources + @('app/js/main.js'))) {
-        "/* Portable bundle: $relative */`n" + [IO.File]::ReadAllText((Join-Path $projectRoot $relative)) + "`n;`n"
-    }
-    $generated['app/js/main.js'] = $utf8.GetBytes(($parts -join "`n"))
+$modules = $driveSources
+if ($aiSourceCount -gt 0) { $modules += $aiSources }
+$scriptSequence = ''
+foreach ($relative in $modules) {
+    $scriptSequence += '<script\s+src=["'']' + [regex]::Escape($relative) + '["'']\s*></script>\s*'
 }
+$scriptSequence += '(?=<script\s+src=["'']app/js/main\.js["'']\s*></script>)'
+if ([regex]::Matches($html, $scriptSequence).Count -ne 1) { throw 'Drive and AI scripts must appear in dependency order immediately before main.js.' }
+$html = [regex]::Replace($html, $scriptSequence, '')
+$generated['Z Note.html'] = $utf8.GetBytes($html)
+$parts = foreach ($relative in ($modules + @('app/js/main.js'))) {
+    "/* Portable bundle: $relative */`n" + [IO.File]::ReadAllText((Join-Path $projectRoot $relative)) + "`n;`n"
+}
+$generated['app/js/main.js'] = $utf8.GetBytes(($parts -join "`n"))
 
 # Verify the packaged HTML refers only to assets that will be in this ZIP.
 $assetPattern = '(?:src|href)\s*=\s*["'']([^"'']+)["'']'

@@ -1,5 +1,11 @@
 # Z Note release history
 
+## v2.9.0 — Windows portable build
+
+- Use **Source folder → Connect Google Drive** in the Windows launcher to sync the existing **My Drive → Z Note notebook** folder directly with iPhone. Google Drive for desktop is optional.
+- Keep Google sign-in in the system browser and protect the desktop configuration and account tokens with Windows user storage. The portable package includes no account credentials.
+- Confirm the folder before switching, offer a backup before combining and check the folder structure, attachments and file revisions. Sync includes deletions. Edits on the same page still use the newest revision, so sync before changing devices.
+
 ## v2.8.0 — 2026-12-03
 
 - Add optional **start and end dates** to individual expenses for hotel stays, bookings and services. Show the saved range below the expense title and preserve it through editing, Undo/Redo, search, backups and folder sync. The original expense **Date** still determines which reporting period includes the full amount; costs are not split across the booking dates.
