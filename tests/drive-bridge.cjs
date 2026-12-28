@@ -38,7 +38,26 @@ async function smoke() {
     const status = await call('status');
     assert.equal(status.folderConfigured, true);
     assert.equal(status.folderConnected, false);
+    assert.equal(status.configured, true);
+    assert.equal(status.connected, false);
+    await assert.rejects(call('list'), { name: 'NotAllowedError' });
     await assert.rejects(call('folder.scan'), { name: 'NotAllowedError' });
+    async function connectFile() {
+      assert.equal((await call('signIn')).pending, true);
+      let state;
+      for (let i = 0; i < 20; i++) {
+        state = await call('status');
+        if (!state.authPending) break;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.equal(state.connected, true);
+      assert.equal((await call('list')).files[0], 'single');
+      assert.equal((await call('writeChunk', { base64: bytes64(new Uint8Array(CHUNK)) })).bytes, CHUNK);
+      return state;
+    }
+    assert.equal((await connectFile()).folderConnected, false);
+    await assert.rejects(call('folder.scan'), { name: 'NotAllowedError' });
+    assert.equal((await call('signOut')).connected, false);
     assert.equal((await call('folder.signIn')).pending, true);
     let ready;
     for (let i = 0; i < 20; i++) {
@@ -48,12 +67,18 @@ async function smoke() {
     }
     assert.equal(ready.folderConnected, true);
     assert.equal(ready.folderTreeId, 'sample');
+    assert.equal(ready.connected, false);
+    await assert.rejects(call('list'), { name: 'NotAllowedError' });
+    assert.equal((await connectFile()).folderConnected, true);
     const chunk = await call('folder.writeChunk', { base64: bytes64(new Uint8Array(CHUNK)) });
     assert.equal(chunk.bytes, CHUNK);
     assert.equal((await call('folder.scan')).data.length, 130000);
-    assert.equal((await call('signOut')).folderConnected, false);
+    const out = await call('signOut');
+    assert.equal(out.folderConnected, false);
+    assert.equal(out.connected, false);
+    await assert.rejects(call('list'), { name: 'NotAllowedError' });
     await assert.rejects(call('folder.scan'), { name: 'NotAllowedError' });
-    console.log('Windows browser-to-host Drive loopback passed including origin, token, sign-in state, 32 KiB chunk, large listing and sign-out.');
+    console.log('Windows Drive loopback passed including separate file/folder grants, both sign-in orders, 32 KiB chunks, large listing and sign-out.');
   } finally {
     clearTimeout(timeout);
     if (child.exitCode === null) { const stopped = once(child, 'exit'); child.kill(); await stopped; }

@@ -222,7 +222,7 @@
   }
 
   /* mode: 'merge' keeps what you have and adds/updates from the backup; 'replace' wipes first */
-  async function importData(data, mode) {
+  async function importData(data, mode, { disconnectSync = false } = {}) {
     if (!data || data.app !== 'znote' || !Array.isArray(data.pages)) throw new Error('That file is not a Z Note backup.');
     const pages = data.pages.map(normalizePage);
     if (pages.some(page => !page)) throw new Error('This backup contains an invalid or unsupported page. Update Z Note before restoring it. Nothing has been restored.');
@@ -310,16 +310,57 @@
       // unrelated backup deletions must not remove current notes or photos.
       st = Object.assign({}, S.settings, { tomb: Object.assign({}, localTomb, usedTomb) });
     }
-    await db.syncBatch({ pages: puts, images: records, replace: mode === 'replace', settings: st });
+    // A synced reset leaves a deletion for each old record. Restore is an
+    // explicit revival, but only for records selected by the merge above.
+    // Advance each losing revision just past its deletion, never to "now".
+    // Preserve creation/edit dates, newer local edits and empty photo frames.
+    const prior = S.settings.tomb || {};
+    const revive = (key, record) => {
+      const removed = Math.max(timestamp(prior[key]), timestamp(st?.tomb?.[key]));
+      if (removed && removed >= record.mod) {
+        if (!Number.isSafeInteger(removed + 1)) throw new Error('Invalid deletion date. Nothing has been restored.');
+        record.mod = removed + 1;
+      }
+    };
+    for (const p of puts) revive('p:' + p.id, p);
+    for (const im of records) revive('i:' + im.id, im);
+    await db.syncBatch({ pages: puts, images: records, replace: mode === 'replace', settings: st, disconnectSync });
     if (st) try { localStorage.setItem('zn.style', JSON.stringify(st.style)); } catch (e) {}
     return { pages: puts.length, images: records.length };
   }
 
-  function askImport(data) {
+  async function askImport(data, fileName) {
     if (!data || data.app !== 'znote' || !Array.isArray(data.pages)) { ui.toast('That file is not a Z Note backup.', { error: true }); return; }
     const n = data.pages.filter(p => p && p.type !== 'notebook').length;
     const im = (data.images || data.imageFiles || []).length;
     const when = data.exported ? new Date(data.exported).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'an unknown date';
+    const source = ZN.sync?.dir;
+    const desktop = !(ZN.mobile || ZN.android);
+    const localOnly = !desktop && source ? h('input', { type: 'checkbox', checked: true }) : null;
+    // A merge can import older pages without changing seedAt. Require the
+    // original starter set, its two inbox IDs, and no pictures, even in Snips.
+    // A synced reset may still have deletion markers for the old notebook.
+    async function onlyStarterPages() {
+      if (!S.ready || S.memoryOnly) return false;
+      const { seeded, seedAt, ideasId, inboxId } = S.settings;
+      if (S.pages.size) {
+        const expected = new Set(['Ideas', 'Work', 'Study & reference', 'Personal', 'Start here',
+          'Idea inbox', 'Brainstorm (example)', 'This week', 'Reference clippings', 'To-do inbox']);
+        if (!seeded || !timestamp(seedAt) || S.pages.size !== expected.size ||
+            S.pages.get(ideasId)?.title !== 'Idea inbox' || S.pages.get(inboxId)?.title !== 'To-do inbox') return false;
+        for (const p of S.pages.values()) {
+          if (!expected.delete(p.title) || p.trashed || !timestamp(p.created) || p.updated !== p.created ||
+              p.mod < p.created || !timestamp(p.mod) || p.mod > seedAt || seedAt - p.created > 60000) return false;
+        }
+      }
+      // listBlobs() returns [] on a read failure. Never treat that as proof
+      // that it is safe to replace data, or ignore another window's pages.
+      try {
+        const [saved, blobs] = await Promise.all([db.all('pages'), db.all('blobs')]);
+        return !blobs.length && saved.every(p => S.pages.has(p.id) && S.pages.get(p.id).mod === p.mod);
+      } catch (e) { return false; }
+    }
+    const simple = desktop && await onlyStarterPages();
     let m = null;
     const go = async mode => {
       m.close();
@@ -337,8 +378,14 @@
         if (ZN.sync && ZN.sync.pause) { await ZN.sync.pause(); paused = true; }
         const view = ZN.shell && ZN.shell.view();
         if (view && view.prepareExport) await view.prepareExport();
-        const r = await importData(data, mode);
+        if (ZN.sync?.dir !== source) throw new Error('The sync location changed. Please open the backup again.');
+        if (simple) {
+          await S.flushDataWork();
+          if (!await onlyStarterPages()) throw new Error('Your local notes changed. Open the backup again to choose how to restore it.');
+        }
+        const r = await importData(data, mode, { disconnectSync: desktop || !!localOnly?.checked });
         restored = true;
+        if (desktop) try { sessionStorage.setItem('zn.restoredOnce', '1'); } catch (e) {}
         status.textContent = 'Restored ' + r.pages + ' pages and ' + r.images + ' pictures or attachments. Reload Z Note to open them.';
         reloadButton.hidden = false;
         // Keep the old in-memory notebook inert and sync paused until it has
@@ -358,11 +405,21 @@
     m = ui.modal({
       title: 'Restore this backup?', width: 500,
       body: [
-        h('p.modal-text', 'This backup holds ' + n + ' pages and ' + im + ' pictures or attachments, saved on ' + when + '.'),
-        h('p.modal-text', h('b', 'Add to my notebook'), ' keeps everything you have now and brings in whatever is missing or newer. ',
-          h('b', 'Replace my notebook'), ' erases what is here first.')
+        desktop && fileName ? h('p.modal-text', { style: { overflowWrap: 'anywhere' } }, h('b', fileName)) : null,
+        h('p.modal-text', 'This backup holds ' + n + (n === 1 ? ' page' : ' pages') + ' and ' +
+          im + (im === 1 ? ' picture or attachment' : ' pictures or attachments') + ', saved on ' + when + '.'),
+        simple ? (S.pages.size ? h('p.modal-text', 'Your backup will replace the starter pages on this PC.') : null) :
+          h('p.modal-text', h('b', 'Add to my notebook'), ' combines both copies and keeps the newer version of each page. ',
+            h('b', 'Replace my notebook'), ' replaces the current pages and attachments with this backup.'),
+        desktop ? h('p.set-note', source ? 'Restoring disconnects sync on this PC. Your synced copy stays unchanged.' :
+          'Sync stays off until you choose a location for this notebook.') : null,
+        localOnly ? h('label.modal-text', localOnly, ' Restore on this device only and disconnect sync') : null,
+        localOnly ? h('p.set-note', 'Leave this checked to keep the synced copy unchanged. You can reconnect later. If you uncheck it, automatic sync can upload restored pages and apply changes or deletions from other devices.') : null
       ],
-      buttons: [
+      buttons: simple ? [
+        { label: 'Cancel', quiet: true },
+        { label: 'Restore', primary: true, onClick: () => { go('replace'); return false; } }
+      ] : [
         { label: 'Cancel', quiet: true },
         { label: 'Replace my notebook', danger: true, onClick: () => { go('replace'); return false; } },
         { label: 'Add to my notebook', primary: true, onClick: () => { go('merge'); return false; } }
@@ -375,7 +432,7 @@
     inp.addEventListener('change', async () => {
       const f = inp.files && inp.files[0];
       if (!f) return;
-      try { askImport(JSON.parse(await f.text())); }
+      try { await askImport(JSON.parse(await f.text()), f.name); }
       catch (e) { ui.toast('That file could not be read as a Z Note backup.', { error: true }); }
     });
     inp.click();
@@ -383,6 +440,7 @@
 
   /* ---------- data pane ---------- */
   function dataPane() {
+    if (!ZN.mobile && !ZN.android) return ZN.sourceFolder.actions();
     const stats = h('p.set-note', 'Counting…');
     let countVersion = 0;
     async function count() {
@@ -398,7 +456,7 @@
       const off = S.on(event, () => { if (stats.isConnected) recount(); else off(); });
     }
     return h('div.settings',
-      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this phone. Use Cloud sync to connect a notebook and save a separate backup from time to time.' : 'inside this browser’s storage on this PC. Connect Google Drive directly or choose a local sync folder, including OneDrive. Keep a separate backup.'),
+      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this phone. Use Cloud sync to connect a notebook and save a separate backup from time to time.' : 'inside this browser’s storage on this PC. Sync with one Google Drive file, an existing Drive notebook folder or a local folder such as OneDrive. Keep a separate backup.'),
       stats,
       ZN.sync ? ZN.sync.pane() : null,
       h('div.set-group', h('h3', 'Backup file'),
@@ -407,7 +465,7 @@
           h('button.btn', { type: 'button', onclick: () => download().catch(e => ui.toast('Backup failed: ' + (e.message || e), { error: true })) }, ZN.icon('download', 15), 'Download a backup'),
           h('button.btn', { type: 'button', onclick: pickBackupFile }, ZN.icon('upload', 15), 'Restore from a file…'))),
       h('div.set-group', h('h3', 'Start over'),
-        h('p.set-note', 'Erase every page, picture and receipt attachment on this device and begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — plus the example brainstorm board. Your style choices are kept.'),
+        h('p.set-note', 'To restore a backup, use Restore from a file above. Starting fresh erases your pages, photos and receipts. If sync is connected, it also erases them from the sync location and other devices when they sync.'),
         h('div.set-actions',
           h('button.btn.danger', { type: 'button', onclick: () => startFresh() }, ZN.icon('trash', 15), 'Start a fresh notebook…'))));
   }
@@ -416,7 +474,7 @@
   async function startFresh() {
     const pages = S.live().filter(p => p.type !== 'notebook').length + S.trashed().filter(p => p.type !== 'notebook').length;
     const pics = (await S.listBlobs()).length;
-    const synced = ZN.sync && ZN.sync.dir ? ZN.sync.dir.name : '';
+    const synced = ZN.sync && ZN.sync.dir ? ZN.sync.dir.displayPath || ZN.sync.dir.name : '';
     let m = null;
     const reseed = () => { S.settings.expanded = {}; ZN.templates.seed(); };      // the same starter notebooks as the very first run
     const erase = async () => {
@@ -438,13 +496,13 @@
         h('p.modal-text', 'This erases everything in Z Note on this PC — ' + pages + (pages === 1 ? ' page' : ' pages') + ' and ' +
           pics + (pics === 1 ? ' picture or attachment' : ' pictures or attachments') + ', including what is in the trash. It cannot be undone.'),
         h('p.modal-text', 'You then begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — and the example brainstorm board, just like the first time you opened Z Note.'),
-        synced ? h('p.modal-text', 'The sync folder ', h('b', synced), ' is emptied as well and then receives the fresh notebook, so ',
-          h('b', 'your other PCs lose the old pages too'), ' the next time they sync. To reset only this PC, press Cancel and choose “Stop syncing on this PC” first.') : null
+        synced ? h('p.modal-text', 'The synced notebook in ', h('b', synced), ' is replaced too, so ',
+          h('b', 'your other devices lose the old pages too'), ' the next time they sync. To reset only this PC, press Cancel and choose “Stop syncing on this PC” first.') : null
       ],
       buttons: [
         { label: 'Cancel', quiet: true },
         { label: 'Download a backup first', onClick: () => { download().catch(e => ui.toast('Backup failed: ' + (e.message || e), { error: true })); return false; } },
-        { label: 'Erase and start fresh', danger: true, onClick: () => { erase(); return false; } }
+        { label: synced ? 'Erase here and on synced devices' : 'Erase and start fresh', danger: true, onClick: () => { erase(); return false; } }
       ]
     });
   }

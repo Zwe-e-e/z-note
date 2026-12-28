@@ -59,7 +59,7 @@ function harness({ dir = null, saved, memoryOnly = false } = {}) {
     async del(store, key) { if (this.onDelete) await this.onDelete(store, key); deletes.push({ store, key }); values.delete(key); }
   };
   const store = {
-    memoryOnly, settings: {},
+    memoryOnly, settings: {}, live: () => [],
     on(name, fn) {
       if (!events.has(name)) events.set(name, new Set());
       events.get(name).add(fn);
@@ -344,7 +344,7 @@ test('sync instructions require a connected folder with a saved full path', asyn
   await h.source.setPath('D:\\Shared\\Notes');
   const instructions = h.source.syncInstructions();
   assert.match(instructions, /D:\\Shared\\Notes\\Z Note notebook/);
-  assert.match(instructions, /Open existing notebook/);
+  assert.match(instructions, /Open from existing folder/);
   assert.match(instructions, /[Ss]ync/);
   h.sync.dir = null;
   h.store.emit('sync');
@@ -385,7 +385,7 @@ test('OneDrive-like names do not generate a guessed OneDrive-relative location',
   assert.doesNotMatch(hints, /OneDriveBackup|inside OneDrive|OneDrive account|OneDrive folder:/i);
 });
 
-test('both folder dialogs share the same full-path panel and do not copy an ellipsis', async () => {
+test('the compact panel shows location without extra copy actions and details cannot copy an ellipsis', async () => {
   const h = harness({ dir: handle('unknown', 'Z Note notebook') });
   h.sync.direct = true;
   await h.source.init();
@@ -398,9 +398,11 @@ test('both folder dialogs share the same full-path panel and do not copy an elli
   assert.equal(h.clipboardWrites.length, 0);
   h.source.open();
   const body = h.modals.at(-1).options.body;
-  assert.equal(elements(body).filter(el => el.selector.includes('source-path-summary')).length, 1);
-  assert.equal(labelledButton(body, 'Copy path').disabled, true);
-  assert.equal(labelledButton(body, 'Copy sync instructions').disabled, true);
+  assert.equal(elements(body).find(el => el.selector.includes('notebook-location')).textContent, '… / Z Note notebook');
+  assert.deepEqual(Array.from(elements(body).filter(el => el.selector.startsWith('button')), b => b.textContent),
+    ['Download backup', 'Restore from backup', 'Open from existing folder', 'Save to local folder', 'Save on Google Drive']);
+  await h.source.setPath('D:\\Team\\Z Note notebook');
+  assert.equal(elements(body).find(el => el.selector.includes('notebook-location')).textContent, 'D:\\Team\\Z Note notebook');
 });
 
 test('copy actions use the latest saved path and are disabled after switching folders', async () => {

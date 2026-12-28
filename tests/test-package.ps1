@@ -7,7 +7,8 @@ Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $projectRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $version = [IO.File]::ReadAllText((Join-Path $projectRoot 'VERSION.txt')).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION.txt.' }
+$previewVersion = $Preview -and $version -cmatch '^\d+\.\d+\.\d+-preview\.[1-9]\d*$'
+if (!$previewVersion -and $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION.txt.' }
 $outputDirectory = Join-Path $projectRoot $(if ($Preview) { '.public-release/codex-preview' } else { 'downloads' })
 
 [string[]]$legacyFiles = @(
@@ -104,6 +105,7 @@ if ($WithCodex) { $fullFiles += $codexFiles }
 $fullPath = Join-Path $outputDirectory 'Z-Note-Portable.zip'
 $updatePath = Join-Path $outputDirectory ('Z-Note-v' + $version + '-Portable.zip')
 CheckArchive $fullPath $fullFiles $true
+if ($previewVersion) { return } # A preview never has a stable updater ZIP.
 $includesUpdatedLauncher = [version]$version -ge [version]'2.6.3'
 $updaterFiles = if ($includesUpdatedLauncher) { $legacyFiles + @('Z Note.exe') } else { $legacyFiles }
 CheckArchive $updatePath $updaterFiles $includesUpdatedLauncher

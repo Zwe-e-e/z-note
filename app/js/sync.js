@@ -9,10 +9,12 @@
   const ZN = window.ZN, U = ZN.util, h = U.h, S = ZN.store, ui = ZN.ui, db = ZN.db;
 
   const SUB = 'Z Note notebook';
+  const isNotebookFolder = handle => handle.name?.toLowerCase() === SUB.toLowerCase();
   const KEEP_DELETED = 180 * 864e5;
   const modOf = x => +x.mod || +x.updated || +x.created || 0;
   const extOf = mime => (mime === 'application/pdf' ? 'pdf' : /jpe?g/.test(mime) ? 'jpg' : /gif/.test(mime) ? 'gif' : /webp/.test(mime) ? 'webp' : 'png');
   const SAFE_ID = /^[a-z0-9]{4,40}$/i;
+  const driveFile = handle => !!handle?.googleDrive && handle.platform === 'windows';
   const SAFE_IMG = /^[a-z0-9]{4,40}\.(png|jpg|gif|webp|pdf)$/i;
 
   let busy = false, banner = null, paused = 0, scheduledRun = null;
@@ -53,10 +55,11 @@
       if (googleUnavailable(handle)) return 'locked';
       if (!handle.queryPermission) return 'ready';
       const o = { mode: 'readwrite' };
-      if ((await handle.queryPermission(o)) === 'granted') return 'ready';
+      const reconnect = ask && handle === sync.dir && sync.state === 'locked' && driveFile(handle);
+      if (!reconnect && (await handle.queryPermission(o)) === 'granted') return 'ready';
       if (ask && (await handle.requestPermission(o)) === 'granted') return 'ready';
     } catch (e) {
-      if (ask && handle.googleFolder && handle.platform === 'windows' && e.name !== 'AbortError') {
+      if (ask && (handle.googleFolder || handle.googleDrive) && handle.platform === 'windows' && e.name !== 'AbortError') {
         ui.toast(e.message || String(e), { error: true, ms: 8000 });
       }
       if (e.name !== 'AbortError') console.warn('[Z Note] sync folder permission', e);
@@ -90,7 +93,7 @@
   }
 
   async function locate(handle, existing) {
-    const direct = !!(handle.googleDrive || handle.googleFolder) || handle.name === SUB;
+    const direct = !!(handle.googleDrive || handle.googleFolder) || isNotebookFolder(handle);
     try { return { direct, folders: await folders(handle, direct, false) }; }
     catch (e) {
       if (e.name !== 'NotFoundError') throw e;
@@ -111,7 +114,7 @@
         throw new Error('A notebook page is not readable yet. Wait for the folder service to finish, then sync again.');
       }
       let c = pageCache.get(name);
-      if (hnd.googleFolder || hnd.mobileHandle || hnd.androidHandle || !c || c.lm !== f.lastModified || c.size !== f.size) {
+      if (hnd.googleDrive || hnd.googleFolder || hnd.mobileHandle || hnd.androidHandle || !c || c.lm !== f.lastModified || c.size !== f.size) {
         try {
           const raw = JSON.parse(await f.text());
           if (!raw || !SAFE_ID.test(String(raw.id))) throw new Error('Invalid page');
@@ -140,7 +143,7 @@
         throw new Error('Picture information is not readable yet. Wait for the folder service to finish, then sync again.');
       }
       let c = imgCache.get(name);
-      if (hnd.googleFolder || hnd.mobileHandle || hnd.androidHandle || !c || c.lm !== f.lastModified || c.size !== f.size) {
+      if (hnd.googleDrive || hnd.googleFolder || hnd.mobileHandle || hnd.androidHandle || !c || c.lm !== f.lastModified || c.size !== f.size) {
         try {
           const meta = JSON.parse(await f.text());
           if (!meta || !SAFE_ID.test(String(meta.id)) || !SAFE_IMG.test(String(meta.file))) throw new Error('Invalid picture information');
@@ -298,9 +301,8 @@
       if (S.checkpoint && !S.memoryOnly) await S.checkpoint(); else await S.flush();
       const plan = options.prepared || await preparePull(await folders());
       const { f, gone, tomb, dead, remote, rImgs } = plan;
-      // A desktop upload may have completed while the phone was downloading
-      // attachments or waiting for the user to choose how to combine copies.
-      if (sync.dir.googleFolder && !options.prepared) await sync.dir.validate();
+      // Another device may have uploaded changes while attachments downloaded.
+      if ((sync.dir.googleFolder || driveFile(sync.dir)) && !options.prepared) await sync.dir.validate();
       if (plan.replace) {
         const localPictures = S.memoryOnly ? await S.listBlobs() : await db.all('blobs');
         if (localPictures.length || !localPristine()) throw new Error('Your notes changed while the folder was opening. Open the notebook again and combine both copies to keep your edits.');
@@ -357,7 +359,11 @@
       ok = true;
     } catch (e) {
       console.error('[Z Note] sync did not finish', e);
-      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) { sync.state = 'locked'; showBanner(); }
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+        sync.state = 'locked';
+        sync.lastError = driveFile(sync.dir) ? e.message : '';
+        showBanner();
+      }
       else { sync.state = 'error'; sync.lastError = (e && e.message) || String(e); }
     }
     return ok;
@@ -419,10 +425,10 @@
   async function attach(handle, o) {
     o = o || {};
     if (!handle || handle.kind !== 'directory') throw new Error('Choose a folder for your notebook.');
-    if (o.select) return exclusive(async () => {
+    if (o.select || (driveFile(handle) && 'source' in o)) return exclusive(async () => {
       if (paused || o.source !== sync.dir) throw new Error('The source folder changed or an app update is in progress. Connect Google Drive again.');
-      await o.select();
-      if (await permission(false, handle) !== 'ready') throw new Error('Google Drive could not verify this folder. Reconnect it and try again.');
+      if (o.select) await o.select();
+      if (await permission(false, handle) !== 'ready') throw new Error('Google Drive could not verify this notebook. Sign in again and retry.');
       return attachNow(handle, o);
     });
     if ((await permission(true, handle)) !== 'ready') throw new Error('Z Note was not allowed to use that folder.');
@@ -430,7 +436,7 @@
   }
   async function attachNow(handle, o) {
     if (paused) throw new Error('An app update is in progress. Try connecting the notebook again when it finishes.');
-    const before = sync.dir, beforeState = sync.state, beforeDirect = sync.direct;
+    const before = sync.dir, beforeState = sync.state, beforeDirect = sync.direct, beforeError = sync.lastError;
     let locationSaved = false;
     try {
       const view = ZN.shell && ZN.shell.view();
@@ -450,7 +456,7 @@
       if (!choice) return false;
       if (choice !== 'merge' && !(choice === 'adopt' && pristine)) throw new Error('Save a backup and combine the notebooks to keep this PC’s notes.');
       const prepared = location.folders ? await preparePull(location.folders, { replace: choice === 'adopt', validateAll: true }) : null;
-      if (handle.googleFolder) await handle.validate();
+      if (handle.googleFolder || driveFile(handle)) await handle.validate();
       if (paused) throw new Error('An app update is in progress. Try connecting the notebook again when it finishes.');
       // Persist the exact selection and layout together. Existing parent-folder
       // handles remain readable through the legacy syncDir fallback on startup.
@@ -465,6 +471,7 @@
     } catch (e) {
       sync.dir = before;
       sync.state = beforeState;
+      sync.lastError = beforeError;
       sync.direct = beforeDirect;
       hideBanner();
       if (beforeState === 'locked') showBanner();
@@ -481,16 +488,47 @@
     return attach(await window.showDirectoryPicker({ id: 'znote-sync', mode: 'readwrite' }), options);
   };
   sync.openExisting = () => sync.link({ existing: true });
-  // A native picker creates this container with fail-on-conflict semantics.
-  // Upload a snapshot without running a pull/merge: creating a cloud copy must
-  // never replace local notes, even if the first upload stops halfway through.
-  sync.createNotebook = async function (handle) {
+  // Save never adopts or merges a different notebook. Reusing the current
+  // destination requires an actual directory identity match.
+  sync.saveLocal = async function () {
+    if (S.memoryOnly || !sync.supported) throw new Error('To save a local folder, open Z Note in a regular Chrome or Edge window.');
+    if (paused) throw new Error('Wait for the current operation to finish before saving.');
+    const source = sync.dir;
+    const chosen = await window.showDirectoryPicker({ id: 'znote-sync', mode: 'readwrite' });
+    const direct = isNotebookFolder(chosen);
+    const child = async parent => {
+      try { return await parent.getDirectoryHandle(SUB); }
+      catch (e) { if (e.name !== 'NotFoundError') throw e; return null; }
+    };
+    const target = direct ? chosen : await child(chosen);
+    if (target && source && !source.googleDrive && !source.googleFolder) {
+      const active = sync.direct ? source : await child(source).catch(() => null);
+      if (active && await target.isSameEntry(active)) {
+        if (!await sync.now(source)) throw new Error(sync.lastError || 'Could not sync with this folder. Check its permissions and try again.');
+        return true;
+      }
+    }
+    if (target) for await (const _ of target.entries()) {
+      throw new Error('That notebook folder already contains files. Choose a different location or use Open from existing folder.');
+    }
+    if (source !== sync.dir) throw new Error('The source folder changed. Check your notebook and try again.');
+    const path = direct ? chosen.name : chosen.name + ' / ' + SUB;
+    if (source && !await ui.confirm('Save all notebooks, photos, receipts and trash in “' + path + '”? Future changes will sync to this folder. Your previous ' +
+      (source.googleDrive || source.googleFolder ? 'Google Drive copy' : 'folder') + ' will stay in place.',
+      { title: 'Switch to a local folder?', ok: 'Save here' })) return false;
+    return sync.createNotebook(chosen, { source, local: true });
+  };
+  // Save a snapshot without pulling changes or deleting any existing files.
+  // Keep the previous connection until the complete snapshot has been written.
+  sync.createNotebook = async function (handle, options = {}) {
     if (!handle || handle.kind !== 'directory') throw new Error('Choose a new folder for your notebook.');
-    if ((await permission(true, handle)) !== 'ready') throw new Error('Z Note was not allowed to use that folder.');
+    if ((await permission(!driveFile(handle), handle)) !== 'ready') throw new Error(driveFile(handle)
+      ? 'Sign in to Google Drive again to create a notebook.' : 'Z Note was not allowed to use that folder.');
     return exclusive(async () => {
+      if ('source' in options && options.source !== sync.dir) throw new Error('The source folder changed. Check the new location before creating a notebook.');
       if (paused) throw new Error('An app update is in progress. Try creating the notebook again when it finishes.');
       if (S.memoryOnly) throw new Error('Save your notes on this device before creating a cloud notebook.');
-      const conflict = () => new Error('That folder is no longer empty. Choose a new folder, or use Open existing notebook to recover a previous upload.');
+      const conflict = () => new Error('That folder is no longer empty. Choose a different location or use Open from existing folder.');
       const empty = async dir => { for await (const entry of dir.entries()) { throw conflict(); } };
       const createFile = async (dir, name, blob) => {
         try { await dir.getFileHandle(name); }
@@ -504,9 +542,16 @@
         const view = ZN.shell && ZN.shell.view();
         if (view && view.prepareExport) await view.prepareExport();
         if (S.checkpoint) await S.checkpoint(); else await S.flush();
-        await empty(handle);
+        const direct = !!handle.googleDrive || isNotebookFolder(handle);
+        // A local parent can contain unrelated files. Only the dedicated
+        // notebook directory needs to be empty.
+        if (!options.local || direct) await empty(handle);
         const tomb = Object.assign({}, S.settings.tomb);
-        const dead = (kind, id, mod) => tomb[kind + ':' + id] >= mod;
+        const dead = (kind, id, mod) => {
+          const deleted = tomb[kind + ':' + id] >= mod;
+          if (options.local && deleted) throw new Error('A deletion conflicts with an open page or picture. Download a backup and restore it before saving this folder.');
+          return deleted;
+        };
         const pages = Array.from(S.pages.values()).map(pg => JSON.parse(JSON.stringify(pg)))
           .filter(pg => !dead('p', pg.id, modOf(pg)));
         const images = (await db.all('blobs')).map(image => Object.assign({}, image))
@@ -534,13 +579,13 @@
           return key.replace(':', '_') + '_' + mod + '.del';
         });
         if (paused) throw new Error('An app update is in progress. Try creating the notebook again when it finishes.');
-        // Recheck after reading local attachments, before the first cloud write.
-        await empty(handle);
-        const direct = !!handle.googleDrive || handle.name === SUB;
-        const f = await folders(handle, direct, true);
+        // Check the actual write destination again after loading attachments.
+        const root = options.local && !direct ? await handle.getDirectoryHandle(SUB, { create: true }) : handle;
+        await empty(root);
+        const f = await folders(root, options.local || direct, true);
         await empty(f.pages); await empty(f.images); await empty(f.deleted);
         for (const name of deleted) await createFile(f.deleted, name, new Blob(['']));
-        // All binaries and their metadata reach OneDrive before any referencing page.
+        // Write attachments and metadata before pages that reference them.
         for (const image of images) {
           const file = image.id + '.' + extOf(image.mime || '');
           await createFile(f.images, file, image.blob);
@@ -612,9 +657,14 @@
       return performRun();
     });
   };
-  sync.now = async function () {
+  sync.now = async function (expectedHandle) {
+    const verifySource = () => {
+      if (expectedHandle && expectedHandle !== sync.dir) throw new Error('The source folder changed. Check the current notebook before saving again.');
+    };
+    verifySource();
     if (sync.state === 'locked') return sync.unlock();
     return exclusive(async () => {
+      verifySource();
       if (paused) return false;
       const view = ZN.shell && ZN.shell.view();
       if (view && view.prepareExport) await view.prepareExport();
@@ -644,7 +694,7 @@
       S.pages.forEach(p => mark('p:' + p.id, modOf(p)));
       (await S.listBlobs()).forEach(b => mark('i:' + b.id, modOf(b)));
       const known = Object.assign({}, S.settings.tomb);
-      if (handle.googleFolder) await handle.validate();
+      if (handle.googleFolder || driveFile(handle)) await handle.validate();
       await S.wipeLocal();
       S.settings.tomb = Object.assign(known, marks);
       S.saveSettings();
@@ -684,7 +734,7 @@
 
   /* ---------- what the user sees ---------- */
   sync.statusText = () => (paused ? 'paused while the app updates' : busy ? 'syncing now'
-    : sync.state === 'locked' ? googleUnavailable(sync.dir) || 'paused until you allow access'
+    : sync.state === 'locked' ? googleUnavailable(sync.dir) || (driveFile(sync.dir) && sync.lastError) || 'paused until you allow access'
     : sync.state === 'error' ? 'the last try did not finish (' + sync.lastError + ')'
     : sync.lastAt ? 'last synced ' + U.ago(sync.lastAt) : 'not synced yet');
 
@@ -703,7 +753,7 @@
     if (sync.dir.googleDrive || sync.dir.googleFolder) {
       const unavailable = googleUnavailable(sync.dir);
       banner = h('div.banner.sync-access-banner', ZN.icon('folder', 16),
-        h('span', unavailable || 'Sign in to Google Drive to resume sync with “' + sync.dir.name + '”.'),
+        h('span', unavailable || (driveFile(sync.dir) && sync.lastError) || 'Sign in to Google Drive to resume sync with “' + sync.dir.name + '”.'),
         unavailable ? null : h('button.btn.sm', { type: 'button', onclick: () => sync.unlock() }, 'Sign in'),
         h('button.ibtn.sm', { type: 'button', 'aria-label': 'Dismiss', onclick: hideBanner }, ZN.icon('x', 14)));
       top.after(banner); return;
@@ -723,59 +773,6 @@
   }
   function hideBanner() { if (banner) { banner.remove(); banner = null; } }
 
-  /* the "Sync folder" section of Style & data */
-  sync.pane = function () {
-    const note = h('div.set-note'), actions = h('div.set-actions');
-    const instructions = h('p.set-note');
-    const fail = e => { if (!e || e.name !== 'AbortError') ui.toast('That did not work: ' + ((e && e.message) || e), { error: true, ms: 7000 }); };
-    function fill() {
-      U.clear(actions);
-      const google = sync.dir?.googleFolder || sync.dir?.googleDrive;
-      instructions.textContent = google
-        ? 'Press Sync now and wait for it to finish before switching devices. Sync again on the next device before editing.'
-        : 'For a shared folder, press Sync now and wait for the folder service to finish on both PCs before switching.';
-      if (!sync.supported && !google) {
-        note.textContent = 'This browser cannot work with a folder directly. Use the backup file below to move your notebook between PCs.';
-        return;
-      }
-      if (!sync.dir) {
-        note.replaceChildren('Keep the notebook in OneDrive or a shared network folder. On another PC, choose ',
-          h('b', 'Open existing notebook'), ' and select “Z Note notebook” or the folder containing it. Each browser asks for its own folder permission.');
-        actions.append(h('button.btn.primary', {
-          type: 'button', onclick: async () => {
-            try { if (await sync.link()) ui.toast('Sync is on. Your notebook now lives in that folder too.'); } catch (e) { fail(e); }
-            fill();
-          }
-        }, ZN.icon('folder', 15), 'Choose the sync folder'));
-        actions.append(h('button.btn', { type: 'button', onclick: async () => {
-          try { if (await sync.openExisting()) ui.toast('Notebook opened with its saved pages and pictures.'); } catch (e) { fail(e); }
-          fill();
-        } }, ZN.icon('folder', 15), 'Open existing notebook…'));
-        return;
-      }
-      note.replaceChildren('Syncing with ', h('b', google ? 'Google Drive' : sync.dir.name), ' — ' + sync.statusText() + '.');
-      if (ZN.sourceFolder) actions.append(h('button.btn', { type: 'button', onclick: () => ZN.sourceFolder.open() }, ZN.icon('folder', 15), 'Source folder details'));
-      if (sync.state === 'locked') {
-        if (!googleUnavailable(sync.dir)) actions.append(h('button.btn.primary', { type: 'button', onclick: async () => { await sync.unlock(); fill(); } }, google ? 'Sign in' : 'Allow access'));
-      }
-      else actions.append(h('button.btn', {
-        type: 'button', onclick: async () => {
-          const ok = await sync.now();
-          ui.toast(ok ? 'Everything is in sync.' : 'Sync did not finish' + (sync.lastError ? ': ' + sync.lastError : '.'), { error: !ok });
-          fill();
-        }
-      }, ZN.icon('sync', 15), 'Sync now'));
-      if (sync.supported) actions.append(h('button.btn', { type: 'button', onclick: async () => {
-        try { if (await sync.openExisting()) ui.toast('Notebook opened with its saved pages and pictures.'); } catch (e) { fail(e); }
-        fill();
-      } }, ZN.icon('folder', 15), google ? 'Open a local notebook…' : 'Open existing notebook…'));
-      actions.append(h('button.btn.quiet', { type: 'button', onclick: async () => { await sync.unlink(); fill(); } }, 'Stop syncing on this PC'));
-    }
-    fill();
-    const off = S.on('sync', () => { if (note.isConnected) fill(); else off(); });
-    const offPath = S.on('sourcefolder', () => { if (note.isConnected) fill(); else offPath(); });
-    return h('div.set-group', h('h3', 'Sync folder'), ZN.sourceFolder ? ZN.sourceFolder.pathPanel() : null, note, actions,
-      instructions, ZN.sourceFolder?.drivePanel?.(),
-      h('p.set-note.muted', 'Each page is its own file. If the same page is changed on two devices before they have synced, the newer change wins.'));
-  };
+  // The mobile wrapper supplies its own cloud connections pane.
+  sync.pane = () => ZN.sourceFolder.actions();
 })();

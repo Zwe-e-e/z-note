@@ -19,7 +19,7 @@ const headed = process.env.ZNOTE_TEST_HEADED === '1';
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
       await page.goto(appUrl);
-      await page.getByRole('button', { name: 'Use browser storage', exact: true }).click();
+      await page.locator('.modal').getByRole('button', { name: 'Close', exact: true }).click();
       const button = page.locator('.awake-toggle');
       await button.waitFor();
       assert.equal(await button.innerText(), 'Keep Awake');

@@ -134,10 +134,11 @@ namespace ZNote.NativeHost
     internal sealed class DriveSession : IDisposable
     {
         private readonly string page;
-        private DriveAccount account;
+        private DriveAccount folderAccount, fileAccount, loginAccount;
         private DriveFolder folder;
+        private DriveNotebook notebook;
         private Thread login;
-        private volatile string loginError = "";
+        private volatile string fileError = "", folderError = "";
         private bool SigningIn { get { return login != null && login.IsAlive; } }
         internal DriveSession(string pagePath) { page = pagePath; }
 
@@ -172,47 +173,79 @@ namespace ZNote.NativeHost
         private object Status()
         {
             bool busy = SigningIn;
-            return new JsonObject { {"folderConfigured", account.Configured}, {"folderConnected", !busy && account.Connected},
-                {"folderTreeId", busy ? "" : account.FolderId ?? ""}, {"folderAuthPending", busy}, {"folderError", loginError} };
+            bool folderBusy = busy && loginAccount == folderAccount, fileBusy = busy && loginAccount == fileAccount;
+            bool folderReady = !folderBusy && folderAccount.Connected;
+            return new JsonObject {
+                {"configured", fileAccount.Configured}, {"connected", !fileBusy && fileAccount.Connected},
+                {"authPending", fileBusy}, {"error", fileError},
+                {"folderConfigured", folderAccount.Configured}, {"folderConnected", folderReady},
+                {"folderTreeId", folderReady ? folderAccount.FolderId ?? "" : ""},
+                {"folderAuthPending", folderBusy}, {"folderError", folderError}
+            };
         }
         private object Dispatch(string method, JsonObject args)
         {
-            if (account == null)
+            if (folderAccount == null)
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                account = new DriveAccount(page);
+                folderAccount = new DriveAccount(page);
+                fileAccount = new DriveAccount(page, true);
             }
             if (method == "google.status") return Status();
-            if (method == "google.folder.cancelSignIn") { Cancel(); return Status(); }
+            if (String.IsNullOrEmpty(method) || !method.StartsWith("google.", StringComparison.Ordinal))
+                throw new DriveError("NotSupportedError", "Unknown Google Drive operation.");
+            // Never route a file-mode call through an existing full Drive grant.
+            bool isFolder = method.StartsWith("google.folder.", StringComparison.Ordinal);
+            DriveAccount account = isFolder ? folderAccount : fileAccount;
+            if (method == "google.folder.cancelSignIn" || method == "google.cancelSignIn")
+            {
+                if (loginAccount == account) Cancel();
+                return Status();
+            }
             if (method == "google.signOut")
             {
                 Cancel();
                 if (SigningIn) throw new DriveError("InvalidStateError", "Wait for Google sign-in to close and try again.");
-                ResetFolder(); account.SignOut(); loginError = ""; return Status();
-            }
-            if (SigningIn) throw new DriveError("InvalidStateError", "Finish signing in to Google Drive first.");
-            if (method == "google.folder.configure")
-            {
-                if (account.Connected) throw new DriveError("InvalidStateError", "Disconnect Google Drive before changing the desktop client.");
-                account.Configure(PickClient());
-                loginError = "";
+                ResetFolder(); ResetNotebook();
+                try { fileAccount.SignOut(); } finally { folderAccount.SignOut(); }
+                folderError = fileError = "";
                 return Status();
             }
-            if (method == "google.folder.signIn")
+            if (SigningIn && (account == loginAccount || method == "google.folder.configure" ||
+                method == "google.signIn" || method == "google.folder.signIn"))
+                throw new DriveError("InvalidStateError", "Finish signing in to Google Drive first.");
+            if (method == "google.folder.configure")
             {
-                if (!account.Configured) throw new DriveError("InvalidStateError", "Set up the Google desktop client first.");
+                if (fileAccount.Connected || folderAccount.Connected)
+                    throw new DriveError("InvalidStateError", "Disconnect Google Drive before changing the desktop client.");
+                account.Configure(PickClient());
+                folderError = fileError = "";
+                return Status();
+            }
+            if (method == "google.folder.signIn" || method == "google.signIn")
+            {
+                if (!account.Configured) throw new DriveError("InvalidStateError", "This build does not include Google sign-in. Use a configured Windows build of Z Note.");
                 if (account.Connected) return Status();
-                ResetFolder();
-                loginError = "";
+                if (isFolder) { ResetFolder(); folderError = ""; }
+                else { ResetNotebook(); fileError = ""; }
+                loginAccount = account;
                 login = new Thread(delegate() {
+                    string error = "";
                     try { account.SignIn(); }
-                    catch (DriveError e) { loginError = e.Message; }
-                    catch (Exception) { loginError = "Google sign-in could not finish. Check the connection and try again."; }
+                    catch (DriveError e) { error = e.Message; }
+                    catch (Exception) { error = "Google sign-in could not finish. Check the connection and try again."; }
+                    if (isFolder) folderError = error;
+                    else fileError = error;
                 }) { IsBackground = true };
                 login.Start();
                 return new JsonObject { {"pending", true} };
             }
             if (!account.Connected) throw new DriveError("NotAllowedError", "Sign in to Google Drive first.");
+            if (!isFolder)
+            {
+                if (notebook == null) notebook = new DriveNotebook(fileAccount);
+                return notebook.Handle(method, args);
+            }
             if (folder == null) folder = new DriveFolder(account);
             return folder.Handle(method, args);
         }
@@ -240,15 +273,17 @@ namespace ZNote.NativeHost
         {
             for (int i = 0; i < 40 && SigningIn; i++)
             {
-                account.CancelSignIn();
+                loginAccount.CancelSignIn();
                 if (login.Join(50)) break;
             }
         }
         private void ResetFolder() { if (folder != null) { folder.Dispose(); folder = null; } }
+        private void ResetNotebook() { if (notebook != null) { notebook.Dispose(); notebook = null; } }
         public void Dispose()
         {
-            Cancel(); ResetFolder();
-            if (account != null) account.Dispose();
+            Cancel(); ResetFolder(); ResetNotebook();
+            if (fileAccount != null) fileAccount.Dispose();
+            if (folderAccount != null) folderAccount.Dispose();
         }
     }
 }

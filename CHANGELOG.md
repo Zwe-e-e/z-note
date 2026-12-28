@@ -1,5 +1,13 @@
 # Z Note release history
 
+## v2.10.0 — Windows • 28 December 2026
+
+- Open Source folder or Sync & backup for five actions. Download or restore a backup, open an existing folder, save locally, or save on Google Drive.
+- Save to local folder writes notebooks, photos, receipts and trash to a Z Note notebook folder. Later edits sync there. A different existing notebook must be opened explicitly.
+- Restoring on Windows disconnects sync only after the backup saves successfully. Restored pages and attachments can survive earlier deletion records. The reset action is gone from the desktop panel.
+- Save on Google Drive uses a single file compatible with mobile test builds. Built-in sign-in is limited to approved Google test accounts. Existing client settings are preserved.
+- Right-click Source folder to see location details, stop sync, manage Drive files or sign out. Opening a copied PC folder in Drive remains a separate option that requests full Drive access.
+
 ## v2.9.0 — Windows portable build
 
 - Use **Source folder → Connect Google Drive** in the Windows launcher to sync the existing **My Drive → Z Note notebook** folder directly with iPhone. Google Drive for desktop is optional.

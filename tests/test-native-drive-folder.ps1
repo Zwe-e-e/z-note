@@ -7,6 +7,7 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe' }
 $sources = @(
     (Join-Path $native 'ZNoteDriveFolder.cs'),
+    (Join-Path $native 'ZNoteDriveNotebook.cs'),
     (Join-Path $native 'ZNoteDrive.cs'),
     (Join-Path $native 'ZNoteUpdate.cs'),
     (Join-Path $PSScriptRoot 'NativeDriveFolderTests.cs')

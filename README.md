@@ -1,14 +1,26 @@
 # Z Note
 
-**[Z Note v2.9.0 for Windows](https://github.com/Zwe-e-e/z-note/releases/tag/v2.9.0)** · Released 28 December 2026 · [Release history](CHANGELOG.md)
+**[Z Note v2.10.0 for Windows](https://github.com/Zwe-e-e/z-note/releases/tag/v2.10.0)** · Released 28 December 2026 · [Release history](CHANGELOG.md)
 
-## Direct Google Drive sync
+## Save, restore and sync
 
-Open **Z Note.exe → Source folder → Connect Google Drive**. This connects directly to an existing **My Drive → Z Note notebook** folder with its original **pages**, **images** and **deleted** subfolders. On iPhone, use **Cloud sync → Open PC folder in Google Drive** with the same account. No Drive desktop installation is needed.
+Open **Source folder** in the sidebar or **Style & data → Sync & backup**. The same five actions appear at first launch and after you restore a backup.
 
-Back up before switching. **Combine both** syncs all local notebooks, attachments, trash and deletion records. It leaves the previous source in place and switches future sync to Google Drive. Finish syncing before editing on another device because the newer page wins.
+| Action | What it does |
+| --- | --- |
+| Download backup | Saves a separate JSON snapshot. Keep a copy before changing devices or locations. |
+| Restore from backup | Opens a saved JSON backup on this PC. Successful restoration disconnects sync so you can check your notes before choosing where to save. |
+| Open from existing folder | Loads an existing **Z Note notebook** folder or its parent. |
+| Save to local folder | Creates a **Z Note notebook** folder for all your notebooks and attachments. Later edits sync there. No sign-in is needed. |
+| Save on Google Drive | Saves all notebooks, photos, receipts and trash in a single file in My Drive. This option is in testing. |
 
-Folder mode requests full Drive access. Z Note restricts its operations to the selected notebook. The Windows launcher saves the desktop client configuration and tokens under Windows user protection, separately from the app. A new Windows user needs a trusted Google Desktop app OAuth client JSON with the Drive API enabled and permission to test the project. Keep the JSON outside shared folders, packages and source control.
+### Optional Google Drive sync
+
+Built-in Windows sign-in is limited to approved Google test accounts. Open **Z Note.exe**, click **Save on Google Drive**, sign in and confirm the file name. This mode uses per-file access and supports up to 100 MiB including encoded attachments. On a compatible iPhone test build, use **Cloud sync → Open from Google Drive** with the same account and select that file. On another PC, right-click **Source folder** and choose **Open from Google Drive**. Google Drive for desktop is optional.
+
+If you copied an entire PC folder into Drive, right-click **Source folder → Open PC folder in Google Drive**. This separate mode requests full Drive access to sync **My Drive → Z Note notebook** with its original **pages**, **images** and **deleted** subfolders. Choose the corresponding folder option on iPhone. Windows keeps previously configured client settings. Live sign-in and physical PC-to-iPhone sync still need verification for this release.
+
+Z Note syncs to one location at a time. The previous copy stays in place when you switch. Sync before switching devices and edit on one device at a time. The newer change wins for a page edited on both.
 
 ## Earlier releases
 
@@ -32,14 +44,14 @@ Your installed version appears at the bottom of the app sidebar and in the **Sty
 
 A portable notebook you download to your PC and open in your own browser. Notes, tasks, boards, screen snips, themes, local folder saving and Keep Awake are included.
 
-**[Download page](https://zwe-e-e.github.io/z-note/)** · **[Download Z Note v2.9.0 Portable ZIP](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.9.0-With-Icon.zip)**
+**[Download page](https://zwe-e-e.github.io/z-note/)** · **[Download Z Note v2.10.0 Portable ZIP](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.10.0-With-Icon.zip)**
 
 ## Download and start
 
-1. Download **Z-Note-v2.9.0-With-Icon.zip** and choose **Extract All**. Do not run the app from inside the ZIP.
+1. Download **Z-Note-v2.10.0-With-Icon.zip** and choose **Extract All**. Do not run the app from inside the ZIP.
 2. Save the extracted **Z Note** folder wherever you want on your PC.
 3. On Windows, double-click **Z Note.exe** (the blue Z icon). It opens your own Chrome or Edge browser in a dedicated window and enables background Keep Awake and automatic app updates. **Open Z Note.cmd** remains an alternative. You can also open **Z Note.html** directly, with visible-window Keep Awake and manual app updates.
-4. In the first-run dialog, click **Choose source folder** and select that extracted **Z Note** folder. Allow the browser to save files. The app creates a **Z Note notebook** subfolder for your pages and pictures. To reconnect notes from another PC, use **Open existing notebook…** and select **Z Note notebook** itself or its parent folder.
+4. Click **Save to local folder** and choose where to keep your notes, or use **Open from existing folder** or **Restore from backup** to bring back existing notes. Close the dialog to use this browser's storage only.
 
 Normal note-taking needs no installer, account or development tools. The extracted app works offline. Keep the `app` folder beside `Z Note.html`. The Windows launcher uses the .NET Framework included with Windows 10/11. Optional Codex setup requires Codex for Windows and standalone Node.js 22 or later.
 
@@ -51,7 +63,6 @@ Z Note/
   Install Z Note for Codex.cmd  ← optional AI setup
   START HERE.txt
   app/
-  Z Note notebook/     ← created after you choose your source folder
 ```
 
 Each person gets their own notebook. The shared download contains application files and generic starter examples only.
@@ -80,23 +91,11 @@ Use **Ctrl+Z** to undo saved budget changes, or **Ctrl+Y / Ctrl+Shift+Z** to red
 
 ## Folder saving and backups
 
-Choose a folder when setting up so your notes are saved as files as well as in browser storage. If the browser asks for permission again later, use **Allow** to reconnect it. If the folder moved or has a different path on this PC, use **Locate notebook on this PC…** in the permission banner and select the same notebook in this PC's OneDrive or shared folder. Each PC grants its own access; changing the displayed path alone does not reconnect the folder.
+For a local-only notebook, use **Save to local folder** and choose a location outside cloud folders. Z Note writes to its own subfolder and will not overwrite another notebook. To use an existing copy, choose **Open from existing folder** and select **Z Note notebook** itself or its parent. Grant access when asked. On a PC with existing notes, **Combine both** keeps the newer edit of each page.
 
-The sidebar shows **Source folder** and the notebook location, wrapping a saved full path without truncating it. Click it to copy the location, locate the connected folder, sync now, or open an existing notebook. Browsers expose the folder name rather than its full Windows path. Paste the selected folder's full path from File Explorer into **Folder on this PC** and click **Save full path**; this display label stays in that browser and does not change where notes are saved.
+Right-click **Source folder → Location details** to view or copy a connected folder's location. Browsers hide the full Windows path. If needed, paste the selected folder's address from File Explorer and click **Save full path**. That label applies only on this PC. It does not move files or reconnect a folder.
 
-**Style & data → Sync & backup** also keeps the connected notebook path visible above the sync controls. If its full path has not been saved yet, paste the selected folder's path into the inline field and click **Save full path**. It stays visible on subsequent visits, even while folder access is paused. Use **Copy path** to copy it, or **Edit path** after moving or renaming the folder. This is a saved display path, not a path the browser can discover or verify automatically.
-
-**Copy sync instructions** copies the full notebook path and steps for another PC. When the saved path contains a OneDrive folder, the panel also shows its account name and the notebook's location inside it. Find that relative location under the same account on the other PC; drive letters and user folders may differ. Use **Open existing notebook** there and grant access to that folder. Sync the first PC and wait for the folder service before syncing the other PC. A saved path is local to its connected folder and is never applied automatically to a different PC or folder.
-
-To open an existing notebook, use **Open existing notebook…** in setup, the Source folder dialog, or **Style & data → Sync & backup**. Select **Z Note notebook** itself or the folder containing it. Z Note loads its pages and pictures together. If files are incomplete or still downloading, it explains the problem and keeps the previous notebook connection. If this browser already contains your own notes, the app asks how to combine them with the folder's notebook.
-
-Check **Source folder → Locate folder** on the original PC to confirm the actual folder in use. A different folder with the same name may contain an older notebook. Press **Sync**, wait for it to finish, then wait for OneDrive before opening that same notebook on another PC.
-
-A folder in OneDrive or a shared network folder can carry changes between your computers:
-
-1. Connect each PC to the same notebook using **Open existing notebook…**. Allow folder access in each browser.
-2. Before switching PCs, press **Sync now** in Source folder or **Style & data → Sync & backup**. If using OneDrive or another sync service, wait for it to finish uploading.
-3. On the other PC, wait for the files to finish downloading, then press **Sync now** in Z Note.
+For OneDrive or a shared network folder, open the same notebook on each PC. Click **Sync** on the first device and wait for the folder service to finish before syncing on the next one. If the folder moves, use **Locate notebook on this PC…** when prompted and grant access to the correct location.
 
 A one-time folder copy moves the notebook but does not carry later changes. Z Note does not provide its own cloud account or real-time collaboration. Work on one PC at a time; if the same page is edited on two PCs before syncing, the newer change wins.
 
@@ -117,11 +116,11 @@ Click **Check for updates** in the sidebar, or open **Style & data → Updates**
 3. Copy the application files from its **Z Note** folder into your original **Z Note** app folder, replacing matching program files. Keep **Z Note notebook** and all backups. Do not delete the original folder.
 4. Reopen through your existing shortcut or **Open Z Note.cmd**, using the same location and browser profile. Check that your notes and source-folder settings are present.
 
-This migration ZIP keeps the existing launcher. For a new installation with the blue **Z Note.exe** icon and current features, use the full [v2.9.0 portable download](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.9.0-With-Icon.zip). Use the [new download page](https://zwe-e-e.github.io/z-note/); the old GitHub Pages address does not redirect.
+This migration ZIP keeps the existing launcher. For a new installation with the blue **Z Note.exe** icon and current features, use the full [v2.10.0 portable download](https://zwe-e-e.github.io/z-note/downloads/Z-Note-v2.10.0-With-Icon.zip). Use the [new download page](https://zwe-e-e.github.io/z-note/); the old GitHub Pages address does not redirect.
 
 **From v2.5.0 onward**, open **Z Note.exe** or **Open Z Note.cmd** on Windows and use **Check for updates → Install update automatically** for later releases from the new repository. Close other Z Note windows and keep this window open while it works. Z Note saves a recovery backup, shows its path, verifies the download, updates application files in place, and reloads. Your notes, pictures, source-folder connection and display settings stay in place.
 
-The **v2.9.0 automatic update includes the icon launcher and AI connection panel**. Its 38 core application files match the full portable download. The optional Codex installer and plugin are included only in the full 49-file portable ZIP. If you open the HTML directly, save a backup and use the manual copy steps above with the full v2.9.0 ZIP, keeping the original app location, notebook and backups.
+The **v2.10.0 automatic update includes the icon launcher and AI connection panel**. Its 38 core application files match the full portable download. The optional Codex installer and plugin are included only in the full 49-file portable ZIP. If you open the HTML directly, save a backup and use the manual copy steps above with the full v2.10.0 ZIP, keeping the original app location, notebook and backups.
 
 Automatic installation requires working browser storage and the Windows launcher. If the result cannot be confirmed, follow the instruction to close and reopen the launcher so recovery can finish. Keep the recovery backup until you have checked your notebook. The manual copy steps above also remain available when opening the HTML directly or when the launcher cannot connect.
 
@@ -131,7 +130,7 @@ In v2.6.2, **Back to my notes** is available after the helper confirms that an u
 
 **If an older window (including v2.6.0) is already stuck after an update error:** close it with the Windows title-bar **X** or **Alt+F4**, then reopen the same **Z Note.exe** once to let recovery run. If the icon cannot open, try **Open Z Note.cmd** from that same app folder and keep the exact error, including any full paths. The loaded older code cannot gain the new buttons until the updated app opens. If it opens, save a fresh JSON backup. If recovery still fails, preserve the automatic JSON backup, recovery files and original app and notebook folders for diagnosis. Do not clear browser data or overwrite a partly recovered app. Opening a separate app copy requires restoring a backup and reconnecting the source folder; it does not automatically retain the original browser settings.
 
-Keeping the same app location and browser profile retains browser notes and folder settings. If you choose a new app location or another PC, use **Open existing notebook…** to reconnect **Z Note notebook** or its parent. For notes kept only in browser storage, restore the saved JSON backup through **Restore from a file… → Add to my notebook**. Browser storage and folder permissions do not travel with a copied application folder.
+Keeping the same app location and browser profile retains browser notes and folder settings. If you choose a new app location or another PC, use **Open from existing folder** to reconnect **Z Note notebook** or its parent. For notes kept only in browser storage, restore the saved JSON backup through **Restore from backup**. Browser storage and folder permissions do not travel with a copied application folder.
 
 For the hosted web app, save a backup first, then refresh the page in the same browser profile to load website updates. Moving between the hosted app and the downloaded app uses separate browser storage, so reconnect your notebook folder or restore the backup. Checking for updates alone does not install anything or reload the app.
 
@@ -157,7 +156,7 @@ Keep the downloaded Z Note app open and explicitly connect it on each launch. Yo
 
 See the [AI connection setup guide](integrations/z-note-mcp/README.md). The local plugin requires Codex for Windows and standalone Node.js 22 or later. Downloading Z Note does not install the plugin or connect any notebooks. ChatGPT web needs a separately configured authenticated MCP connection or Secure MCP Tunnel and the applicable account/workspace permissions; the local Codex installer does not connect the ChatGPT website.
 
-The v2.9.0 full portable package includes **Install Z Note for Codex.cmd**. It checks prerequisites, asks before installing, and copies the plugin to this Windows user's Local AppData folder. Users who receive automatic app updates can extract the full ZIP separately to run this optional installer, then continue opening their updated Z Note app from its usual location. Setup does not select or connect any notebook for them.
+The v2.10.0 full portable package includes **Install Z Note for Codex.cmd**. It checks prerequisites, asks before installing, and copies the plugin to this Windows user's Local AppData folder. Users who receive automatic app updates can extract the full ZIP separately to run this optional installer, then continue opening their updated Z Note app from its usual location. Setup does not select or connect any notebook for them.
 
 ## License and support
 
@@ -219,7 +218,9 @@ powershell -NoProfile -File tests/test-package-compatibility.ps1 -Preview
 
 Preview ZIPs are written to `.public-release/codex-preview` and are not public releases. The full package has 49 files, including the installer and nine explicitly allowed marketplace files. The automatic-update ZIP keeps the existing 38-file format for older Windows helpers. Both contain identical core application files; the browser AI modules are bundled into the existing `app/js/main.js` path. Do not substitute the expanded full ZIP for the automatic-update asset. The compatibility check uses the actual helper from the published v2.6.3 ZIP and does not install an update. Installer tests use isolated mock programs and do not change the current Codex profile.
 
-For v2.9.0, build the 49-file full portable ZIP with `-WithCodex`, then publish an identical versioned copy as `downloads/Z-Note-v2.9.0-With-Icon.zip` for the download page. `-UpdateAsset` builds the separate 38-file `downloads/Z-Note-v2.9.0-Portable.zip` for automatic updates. Verify identical core application bytes across these two packages and attach both versioned ZIPs and their `SHA256SUMS.txt` file to the GitHub release. The full ZIP has additional installer files and therefore a different archive hash. Existing v2.5.0 and later helpers accept the 38-file updater package, including the launcher. Retain `-LegacyUpdater` only for explicitly required older-format packaging, and keep the earlier v2.5.0 migration asset available for installed v2.4.2 and older clients, which cannot automatically follow the repository-owner change.
+To enable built-in Drive sign-in in your own build, pass your public Google Desktop client ID with `-GoogleClientId` to `scripts/build-native.ps1`. Keep client secrets, account tokens and downloaded credential files out of the repository and archives.
+
+For v2.10.0, build the 49-file full portable ZIP with `-WithCodex`, then publish an identical versioned copy as `downloads/Z-Note-v2.10.0-With-Icon.zip` for the download page. `-UpdateAsset` builds the separate 38-file `downloads/Z-Note-v2.10.0-Portable.zip` for automatic updates. Verify identical core application bytes across these two packages and attach both versioned ZIPs and their `SHA256SUMS.txt` file to the GitHub release. The full ZIP has additional installer files and therefore a different archive hash. Existing v2.5.0 and later helpers accept the 38-file updater package, including the launcher. Retain `-LegacyUpdater` only for explicitly required older-format packaging, and keep the earlier v2.5.0 migration asset available for installed v2.4.2 and older clients, which cannot automatically follow the repository-owner change.
 
 GitHub Pages publishes the `main` branch, repository root. Rebuild the ZIP whenever application files change so the download matches the source.
 

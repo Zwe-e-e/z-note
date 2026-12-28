@@ -266,6 +266,80 @@ function phoneNotebook(photo = 'original-photo') {
   return { pages, images };
 }
 
+test('Save to local folder writes the full notebook, accepts repeat saves and reopens on a second PC', async () => {
+  const picked = new Dir('Documents');
+  picked.children.set('other.txt', new FileHandle('other.txt', 'keep'));
+  const h = harness({ ...phoneNotebook(), picked });
+  h.ZN.budget = { attachmentIds: p => p.content.expenses.flatMap(e => e.attachments || []) };
+  h.S.attachmentInfo = async blob => ({ mime: blob.type, size: blob.size });
+  assert.equal(await h.sync.saveLocal(), true);
+  assert.equal(h.pickerCalls[0].mode, 'readwrite');
+  assert.equal(h.sync.dir, picked);
+  assert.equal(h.meta.get('syncLocation').direct, false);
+  const root = await picked.getDirectoryHandle('Z Note notebook');
+  assert.equal((await diskPage(root, 'note1')).title, 'Saved note');
+  h.pages.set('note1', { ...h.pages.get('note1'), title: 'New title', mod: 50000 });
+  assert.equal(await h.sync.saveLocal(), true);
+  assert.equal((await diskPage(root, 'note1')).title, 'New title');
+  assert.equal(picked.children.get('other.txt').data, 'keep');
+  const other = harness({ picked: root });
+  other.ZN.budget = h.ZN.budget;
+  other.S.attachmentInfo = h.S.attachmentInfo;
+  assert.equal(await other.sync.openExisting(), true);
+  assert.equal(other.pages.get('note1').title, 'New title');
+  assert.equal(await other.images.get('photo1').blob.text(), 'original-photo');
+  assert.equal(await other.images.get('receipt1').blob.text(), '%PDF-synthetic-receipt');
+});
+
+test('saving to an empty notebook directly avoids nesting and asks before leaving Drive', async () => {
+  const picked = new Dir('Z Note notebook'), source = { googleDrive: true };
+  const h = harness({ pages: [page('note1', 'From Drive')], picked });
+  h.sync.dir = source;
+  h.ZN.ui.confirm = async message => { assert.match(message, /Google Drive copy/); return false; };
+  assert.equal(await h.sync.saveLocal(), false);
+  assert.equal(h.sync.dir, source);
+  assert.equal(picked.children.size, 0);
+  h.ZN.ui.confirm = async () => true;
+  assert.equal(await h.sync.saveLocal(), true);
+  assert.equal(h.sync.dir, picked);
+  assert.equal(h.sync.direct, true);
+  assert.equal(picked.children.has('Z Note notebook'), false);
+  assert.equal((await diskPage(picked, 'note1')).title, 'From Drive');
+});
+
+test('local save refuses unrelated notebooks and partial folders, including deletion-only remnants', async () => {
+  const parent = new Dir('Documents'), root = await notebook(parent, [page('note1', 'Keep')]);
+  const partial = new Dir('Z Note notebook');
+  const deleted = await partial.getDirectoryHandle('deleted', { create: true });
+  deleted.children.set('p_note1_60000.del', new FileHandle('p_note1_60000.del'));
+  for (const picked of [parent, root, partial]) {
+    const h = harness({ pages: [page('note1', 'Local')], picked });
+    await assert.rejects(h.sync.saveLocal(), /Open from existing folder/);
+    assert.equal(h.pages.get('note1').title, 'Local');
+    assert.equal(h.sync.dir, null);
+    assert.equal(h.meta.has('syncLocation'), false);
+  }
+  assert.equal((await diskPage(root, 'note1')).title, 'Keep');
+  assert.equal(partial.children.size, 1);
+  assert.equal(deleted.children.size, 1);
+});
+
+test('permission, validation or source changes during local save preserve the active connection', async () => {
+  for (const problem of ['permission', 'stale', 'missing', 'switch']) {
+    const picked = new Dir('Documents'), source = { googleDrive: true }, next = new Dir('Other');
+    const h = harness({ picked, pages: problem === 'missing' ? illustratedPages() : [page('note1', 'Local')] });
+    h.sync.dir = source;
+    if (problem === 'permission') picked.permission = 'denied';
+    if (problem === 'stale') h.S.settings.tomb['p:note1'] = 50000;
+    h.ZN.ui.confirm = async () => { if (problem === 'switch') h.sync.dir = next; return true; };
+    await assert.rejects(h.sync.saveLocal(), /not allowed|deletion conflicts|missing|source folder changed/);
+    assert.equal(h.sync.dir, problem === 'switch' ? next : source);
+    assert.equal(picked.children.size, 0);
+    assert.equal(h.meta.has('syncLocation'), false);
+    assert.deepEqual(h.mutations, []);
+  }
+});
+
 test('phone-first creation uploads notes, photos, receipts and deletions, then another device opens and syncs it', async () => {
   const parent = new Dir('My phone notebook'), writes = observeWrites(parent);
   const { pages, images } = phoneNotebook();

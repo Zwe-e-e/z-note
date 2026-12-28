@@ -1,4 +1,4 @@
-/* Google Drive supports mobile snapshots and an existing notebook folder
+/* Google Drive supports single-file notebooks and an existing notebook folder
    shared by Windows and iPhone. OAuth tokens stay native. */
 (function () {
   'use strict';
@@ -8,7 +8,7 @@
     const h = ZN.util.h, api = (method, args) => request('google.' + method, args, method === 'writeCommit' ? 900000 : undefined);
     const invalid = () => new Error('This Google Drive notebook is incomplete or invalid. Check its file version in Drive.');
     const conflict = () => new Error('Another device changed this notebook. Sync again to read the latest copy.');
-    const tooBig = () => new Error('This Google Drive notebook exceeds the 100 MB preview limit. Your notes remain on this phone.');
+    const tooBig = () => new Error('This Google Drive notebook exceeds the 100 MiB single-file limit. Your notes remain on this device.');
     const validID = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id);
     const validItem = item => item && validID(item.id) && !item.trashed && item.appProperties?.znote === 'notebook1' && typeof item.name === 'string';
     const dirNames = ['pages', 'images', 'deleted'];
@@ -18,6 +18,9 @@
       deleted: /^[pi]_[a-z0-9]{4,40}_\d+\.del$/i
     };
     const cache = new WeakMap();
+    // znote-drive-1 stores independently padded base64 parts of up to 192 KiB.
+    // CHUNK is only the native transport limit (32 KiB on Windows).
+    const SNAPSHOT_CHUNK = 196608;
     function empty() {
       return { dirs: new Map(dirNames.map(key => [key, new Map()])), dirty: false };
     }
@@ -31,8 +34,8 @@
         first = false;
         length += Math.ceil(file.size / 3) * 4;
         if (length > MAX_FILE) throw tooBig();
-        for (let p = 0; p < file.size; p += CHUNK) {
-          const data = new Uint8Array(await file.slice(p, p + CHUNK).arrayBuffer());
+        for (let p = 0; p < file.size; p += SNAPSHOT_CHUNK) {
+          const data = new Uint8Array(await file.slice(p, p + SNAPSHOT_CHUNK).arrayBuffer());
           pieces.push(new Blob([(p ? ',' : '') + '"' + bytes64(data) + '"']));
         }
         pieces.push(']]');
@@ -53,7 +56,8 @@
           if (!files || typeof name !== 'string' || !allowed[dir].test(name) || files.has(name) ||
               !Number.isSafeInteger(lastModified) || lastModified < 0 || !Array.isArray(chunks)) throw invalid();
           const file = new File(chunks.map(chunk => {
-            if (typeof chunk !== 'string' || !chunk.length || chunk.length > CHUNK * 4 / 3) throw invalid();
+            if (typeof chunk !== 'string' || !chunk.length || chunk.length % 4 ||
+                chunk.length > Math.ceil(SNAPSHOT_CHUNK / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk)) throw invalid();
             return from64(chunk);
           }), name, { lastModified });
           if (dir !== 'deleted' && !file.size) throw invalid();
@@ -72,7 +76,14 @@
       return state;
     }
     async function stat(id) {
-      const meta = await api('stat', { id });
+      let meta;
+      try { meta = await api('stat', { id }); }
+      catch (e) {
+        if (desktop && (e.name === 'NotFoundError' || e.name === 'NotAllowedError')) {
+          throw new DOMException('This account cannot open the saved Google Drive file. Check Drive trash, or right-click Source folder to sign out and reconnect with the original account.', 'NotAllowedError');
+        }
+        throw e;
+      }
       if (!validItem(meta) || meta.id !== id || !meta.etag || !meta.version || !Number.isSafeInteger(+meta.size) || +meta.size <= 0) throw invalid();
       if (+meta.size > MAX_FILE) throw tooBig();
       return meta;
@@ -85,7 +96,7 @@
       async getFileHandle(name, options) {
         if (!allowed[this.dir].test(name)) throw invalid();
         if (!this.files.has(name) && !options?.create) throw new DOMException('File missing.', 'NotFoundError');
-        return { name, kind: 'file', mobileHandle: true, getFile: async () => this.files.get(name),
+        return { name, kind: 'file', googleDrive: true, mobileHandle: !desktop, getFile: async () => this.files.get(name),
           createWritable: async () => {
             let next;
             return { write: async blob => { next = new File([blob], name); }, close: async () => {
@@ -97,12 +108,21 @@
     }
     class Notebook {
       constructor(id, name) {
-        this.googleDrive = true; this.mobileHandle = true; this.platform = platform;
+        this.googleDrive = true; this.mobileHandle = !desktop; this.platform = platform;
         this.kind = 'directory'; this.treeId = id; this.name = name;
         this.displayPath = 'Google Drive / ' + name;
       }
       async queryPermission() { return (await api('status')).connected ? 'granted' : 'prompt'; }
-      async requestPermission() { await authorize(); return 'granted'; }
+      async requestPermission() {
+        await authorize();
+        if (desktop && this.treeId) {
+          // File names can collide across accounts. Verify the exact saved ID.
+          const meta = await stat(this.treeId);
+          if (!await ZN.ui.confirm('Resume syncing all notebooks on this PC with “' + meta.name +
+              '”? This includes attachments, trash and deletions. Save a backup first.', { title: 'Reconnect Google Drive?', ok: 'Reconnect' })) return 'denied';
+        }
+        return 'granted';
+      }
       async isSameEntry(other) { return !!this.treeId && other?.googleDrive === true && other.treeId === this.treeId; }
       async *entries() { if (this.treeId) throw new Error('Choose a new Google Drive file.'); }
       async snapshot() {
@@ -114,6 +134,7 @@
         for (let offset = 0; offset < +meta.size; offset += CHUNK) {
           const length = Math.min(CHUNK, +meta.size - offset);
           const part = await api('read', { id, offset, length, etag: meta.etag });
+          if (typeof part?.base64 !== 'string' || part.base64.length !== Math.ceil(length / 3) * 4) throw invalid();
           const bytes = from64(part.base64);
           if (bytes.length !== length) throw invalid();
           pieces.push(bytes);
@@ -126,6 +147,10 @@
       async getDirectoryHandle(dir) {
         if (!dirNames.includes(dir) || !cache.has(this)) throw invalid();
         return new Directory(cache.get(this), dir);
+      }
+      async validate() {
+        const state = cache.get(this);
+        if (!state || !same(state.meta, await stat(this.treeId))) throw conflict();
       }
       async commit() {
         const state = cache.get(this);
@@ -304,7 +329,7 @@
         await authorize(true);
         const found = await api('folder.find');
         if (found?.treeId !== this.treeId) throw new Error(desktop
-          ? 'This Google account does not have the saved folder. Open Source folder and sign out to switch accounts.'
+          ? 'This Google account does not have the saved folder. Right-click Source folder to sign out and switch accounts.'
           : 'This Google account does not have the same PC notebook. Open Cloud sync to choose a folder.');
         if (!await ZN.ui.confirm(desktop
           ? 'Resume sync with My Drive → Z Note notebook? Changes to all notebooks on this PC, including photos, receipts, trash and deletions, will sync again. Save a backup first.'
@@ -350,8 +375,8 @@
             value.kind !== 'directory' || value.name !== 'Z Note notebook') return null;
         return new PCFolder(value.treeId, folderPath);
       }
-      if (desktop || !value || value.platform !== platform || value.kind !== 'directory' || !validID(value.treeId) ||
-          value.googleDrive !== true || typeof value.name !== 'string') return null;
+      if (!value || value.platform !== platform || value.kind !== 'directory' || !validID(value.treeId) ||
+          value.googleDrive !== true || typeof value.name !== 'string' || !value.name) return null;
       return new Notebook(value.treeId, value.name);
     }
     async function notebooks() {
@@ -369,7 +394,7 @@
     }
     const folderPath = 'Google Drive / My Drive / Z Note notebook';
     let signIn, signingFolder;
-    async function authorize(folder = false) {
+    async function authorize(folder = false, startImmediately = false) {
       if (folder && !supportsFolder) throw invalid();
       const connected = state => folder ? state.folderConnected : state.connected;
       const action = method => api((folder ? 'folder.' : '') + method);
@@ -379,12 +404,17 @@
         if (folder !== signingFolder) throw new Error('Finish the current sign-in first.');
         return signIn;
       }
-      if (desktop && !initial.folderConfigured) {
-        if (!await ZN.ui.confirm('For one-time setup, choose the OAuth client JSON for a Desktop app from your Google Cloud project with the Drive API enabled. Use only a client you trust. Z Note.exe saves the configuration on this PC.', {
-          title: 'Set up Google Drive', ok: 'Choose client JSON…'
+      if (desktop && !folder && initial.configured === undefined) {
+        throw new Error('This Windows launcher only supports existing PC folders. Update Z Note and reopen Z Note.exe to use single-file notebooks.');
+      }
+      const configured = state => folder ? state.folderConfigured : state.configured;
+      if (desktop && !configured(initial)) {
+        if (startImmediately) throw new Error('Open the current Windows release with Z Note.exe to use built-in Google sign-in.');
+        if (!await ZN.ui.confirm('This copy has no built-in Google sign-in. Use a configured Z Note release, or choose a trusted Google OAuth Desktop app client JSON from a project with the Drive API enabled.', {
+          title: 'Set up a custom Google client?', ok: 'Choose client JSON…'
         })) throw new DOMException('Setup cancelled.', 'AbortError');
         await api('folder.configure');
-        if (!(await api('status')).folderConfigured) throw new Error('Google Drive setup is incomplete. Choose a Desktop app OAuth client JSON file.');
+        if (!configured(await api('status'))) throw new Error('Google Drive setup is incomplete. Use a configured Windows release or check your custom Desktop app client.');
       }
       signingFolder = folder;
       signIn = new Promise((resolve, reject) => {
@@ -399,23 +429,26 @@
             if (connected(state)) { done = true; dialog.close(); resolve(); return; }
             const waiting = folder ? state.folderAuthPending : state.authPending;
             button.disabled = !!waiting;
+            button.hidden = startImmediately && !!waiting;
             status.textContent = (folder ? state.folderError : state.error) || (waiting ? 'Finish signing in with Google, then return to Z Note.' :
-              folder ? 'Choose the Google account containing My Drive → Z Note notebook.' : 'Choose the same Google account on both phones.');
+              folder ? 'Choose the Google account containing My Drive → Z Note notebook.' : 'Use the same Google account on each device.');
             if (waiting) timer = setTimeout(refresh, 1200);
-          } catch (e) { status.textContent = e.message; button.disabled = false; }
+          } catch (e) { status.textContent = e.message; button.hidden = button.disabled = false; }
           finally { pending = false; }
         };
-        const button = h('button.btn.primary', { type: 'button', disabled: true, onclick: async () => {
+        const start = async () => {
           button.disabled = true;
+          button.hidden = startImmediately;
           status.textContent = 'Opening Google sign-in…';
           try { await action('signIn'); await refresh(); }
-          catch (e) { status.textContent = e.message; button.disabled = false; }
-        } }, 'Sign in with Google');
-        dialog = ZN.ui.modal({ title: folder && !desktop ? 'Connect a PC folder' : 'Connect Google Drive', width: 500, body: [
-          h('p.modal-text', desktop ?
+          catch (e) { status.textContent = e.message; button.hidden = button.disabled = false; }
+        };
+        const button = h('button.btn.primary', { type: 'button', disabled: true, onclick: start }, 'Sign in with Google');
+        dialog = ZN.ui.modal({ title: folder ? 'Connect a PC folder' : 'Connect Google Drive', width: 500, body: [
+          h('p.modal-text', desktop && folder ?
             'Google asks for permission to see, change and delete all your Drive files. Z Note limits sync to the existing My Drive → Z Note notebook folder.' : folder ?
             'To sync files added by your PC, Google asks for permission to see, change and delete all your Drive files. Z Note limits folder sync to the notebook in My Drive → Z Note notebook.' :
-            'Z Note requests access only to Drive files it creates or that you share with it. Signing in alone does not upload any notes.'),
+            'Z Note requests limited access to Drive files it creates or that you share with it. Each notebook file contains all notebooks on this device.'),
           desktop ? h('p.set-note', 'Drive for desktop is optional. Signing in does not upload notes or switch your sync location.') :
             folder ? h('p.set-note', 'This permission is optional. Close this window to keep using the single-file option. No notes will be uploaded during sign-in.') : null, status, button
         ], buttons: desktop ? [{ label: 'Cancel', quiet: true }] : undefined, onClose: () => {
@@ -424,7 +457,8 @@
           if (!done) { done = true; action('cancelSignIn').catch(() => {}); reject(new DOMException('Sign-in cancelled.', 'AbortError')); }
         } });
         document.addEventListener('visibilitychange', refresh); window.addEventListener('focus', refresh);
-        refresh();
+        if (startImmediately && !initial.authPending) start();
+        else refresh();
       });
       try { return await signIn; } finally { signIn = null; }
     }
@@ -451,41 +485,98 @@
       return ZN.sync.attach(handle, { existing: true });
     }
     async function choose(create, progress) {
+      const source = ZN.sync.dir;
+      if (desktop && source?.googleFolder && !await ZN.ui.confirm(
+          'This PC currently syncs with My Drive → Z Note notebook. Switching to one file stops sync with that folder and leaves the folder in place. Existing Google permissions remain in effect. Back up and finish syncing first.',
+          { title: 'Switch from the PC folder?', ok: 'Continue' })) return false;
       await authorize();
       progress('Finding your Z Note files in Google Drive…');
       const items = await notebooks();
       if (create) {
         const title = await ZN.ui.prompt('Create in Google Drive', 'My notebook', {
-          message: 'Give the new notebook a name. You can open it from Z Note on your other phone.', ok: 'Continue'
+          message: 'Name the file that will hold all your notebooks. Open it on another device using the same Google account.', ok: 'Continue'
         });
         if (title == null) return false;
         if (!title || title.length > 100 || /[\\/\u0000-\u001f]/.test(title)) throw new Error('Enter a name of up to 100 characters without slashes.');
         const name = title + '.znote.json';
         if (items.some(x => x.name.toLowerCase() === name.toLowerCase())) throw new Error('That notebook already exists. Open it or choose another name.');
-        if (!await ZN.ui.confirm('Save all notebooks on this phone, including notes, tasks, photos, receipts and trash, to “' + name + '” in My Drive? This phone will sync with that file.' +
-          (ZN.sync.dir ? ' This replaces the current sync connection. The previous cloud copy stays where it is.' : ''), { title: 'Upload to Google Drive?', ok: 'Create and sync' })) return false;
+        if (!await ZN.ui.confirm('Save all notebooks on this ' + (desktop ? 'PC' : 'phone') +
+          ', including notes, tasks, photos, receipts and trash, to “' + name + '” in My Drive? Deletions sync across devices.' +
+          (source ? ' Save a backup first. This switches your sync location and leaves the previous copy in place.' : ''), { title: 'Upload to Google Drive?', ok: 'Create and sync' })) return false;
         progress('Saving to Google Drive… Keep Z Note open.');
-        try { return await ZN.sync.createNotebook(new Notebook('', name)); }
+        try { return await ZN.sync.createNotebook(new Notebook('', name), desktop ? { source } : undefined); }
         catch (e) { throw new Error(e.message + ' Check Open from Google Drive before retrying. Your local notes are still here.'); }
       }
+      if (desktop && !items.length) throw new Error('No Z Note files found. Check the Google account or choose Save on Google Drive. For an existing folder, use Open PC folder in Google Drive.');
       if (!items.length) throw new Error('No Z Note files found in this account. Copied PC folders ' + (platform === 'ios' ?
         'use “Open PC folder in Google Drive”. To import a separate copy, use Restore from a file.' :
         'need a one-time import. Use Style & data → Sync & backup → Restore from a file with a Z Note backup, then choose Create in Google Drive.'));
       const item = await new Promise(resolve => {
-        const list = h('div.mobile-folders');
+        const list = h(desktop ? 'div.source-path-summary' : 'div.mobile-folders');
         const dialog = ZN.ui.modal({ title: 'Open from Google Drive', width: 540, body: [
-          h('p.set-note', 'Choose a notebook created by Z Note. Sync the other phone first.'), list
-        ], onClose: resolve });
-        for (const entry of items) list.append(h('button.btn.mobile-folder', { type: 'button', onclick: () => dialog.close(entry) },
+          h('p.set-note', 'Choose a file created by Z Note. Sync the other device first.'), list
+        ], buttons: desktop ? [{ label: 'Cancel', quiet: true }] : undefined, onClose: resolve });
+        for (const entry of items) list.append(h('button.btn.mobile-folder', { type: 'button',
+          style: desktop ? { whiteSpace: 'normal', overflowWrap: 'anywhere', flexWrap: 'wrap' } : null, onclick: () => dialog.close(entry) },
           entry.name, entry.modifiedTime ? h('small', new Date(entry.modifiedTime).toLocaleString()) : null));
       });
       if (!item) return false;
-      if (ZN.sync.dir && !(ZN.sync.dir.googleDrive && ZN.sync.dir.treeId === item.id) &&
-          !await ZN.ui.confirm('Switch to “' + item.name + '”? This stops syncing with your current source. Combining copies uploads your local notes and attachments to this Google Drive file.', { title: 'Switch sync location?', ok: 'Continue' })) return false;
+      if (source && !(source.googleDrive && source.treeId === item.id) &&
+          !await ZN.ui.confirm('Switch to “' + item.name + '”? Save a backup first. This stops syncing with your current source. Combining uploads all local notebooks, attachments, trash and deletions to this Google Drive file.', { title: 'Switch sync location?', ok: 'Continue' })) return false;
       progress('Checking the notebook and attachments…');
-      return ZN.sync.attach(new Notebook(item.id, item.name), { existing: true });
+      return ZN.sync.attach(new Notebook(item.id, item.name), desktop ? { existing: true, source } : { existing: true });
     }
-    const drive = { restore, openFolder, signOut: () => api('signOut'), status: () => api('status') };
-    return desktop ? drive : { ...drive, choose, authorize, notebooks };
+    // A first save creates a new file. Subsequent saves always target the
+    // selected Drive ID, even if a different file has the same name.
+    let saving;
+    async function saveCurrent(progress) {
+      const source = ZN.sync.dir;
+      const checkSource = () => {
+        if (source !== ZN.sync.dir) throw new Error('The source folder changed. Check the open notebook before saving again.');
+      };
+      progress('Checking Google Drive…');
+      try { await authorize(false, true); }
+      catch (error) { if (error.name === 'AbortError') return false; throw error; }
+      checkSource();
+      if (source?.googleDrive) {
+        if (!validID(source.treeId) || source.platform !== platform || !source.snapshot) throw invalid();
+        progress('Syncing with Google Drive… Keep Z Note open.');
+        const ok = await ZN.sync.now(source);
+        checkSource();
+        if (!ok && ZN.sync.lastError) throw new Error(ZN.sync.lastError);
+        return ok;
+      }
+      const title = await ZN.ui.prompt('Save on Google Drive', 'Z Note notebook', {
+        message: 'Save all notebooks on this PC, including tasks, photos, receipts and trash, in one file in My Drive (up to 100 MiB). Changes and deletions sync across devices.' +
+          (source ? ' This stops sync with the current folder and leaves its files in place.' : '') +
+          ' Choose a name for the new file.',
+        ok: 'Save'
+      });
+      if (title == null) return false;
+      checkSource();
+      const base = title.trim().replace(/\.znote\.json$/i, '').trim();
+      if (!base || base.length > 100 || /[\\/\u0000-\u001f\u007f-\u009f]/.test(base)) {
+        throw new Error('Choose a name of up to 100 characters without slashes.');
+      }
+      const name = base + '.znote.json';
+      progress('Checking the file name in My Drive…');
+      const files = await notebooks();
+      checkSource();
+      if (files.some(file => file.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error('“' + name + '” already exists in Google Drive. Right-click Source folder and choose Open from Google Drive to sync it, or choose a different name for a new copy.');
+      }
+      progress('Saving to Google Drive… Keep Z Note open.');
+      try { return await ZN.sync.createNotebook(new Notebook('', name), { source }); }
+      catch (error) {
+        // A dropped reply can mean the upload succeeded. Never replay a create.
+        throw new Error(error.message + ' Your notes are still on this PC. Check My Drive for “' + name + '” before trying again.');
+      }
+    }
+    function save(progress = () => {}) {
+      if (!saving) saving = saveCurrent(progress).finally(() => { saving = null; });
+      return saving;
+    }
+    return { restore, openFolder, choose, authorize, notebooks, ...(desktop ? { save } : {}),
+      signOut: () => api('signOut'), status: () => api('status') };
   };
 })();

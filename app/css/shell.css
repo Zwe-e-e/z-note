@@ -58,6 +58,15 @@ button.brand-mark:focus-visible { outline: 2px solid var(--accent); outline-offs
 .source-folder-value { font: 400 11px/1.5 var(--font-sans); overflow-wrap: anywhere; }
 .source-path { padding: 12px 14px; border: 1px solid var(--rule-2); border-radius: 6px; background: var(--paper-2); font: 13px/1.6 var(--font-sans); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .source-path-summary { display: grid; gap: 10px; min-width: 0; }
+.notebook-panel { display: grid; min-width: 0; gap: 5px; }
+.notebook-location { font: 600 14px/1.5 var(--font-sans); overflow-wrap: anywhere; user-select: text; }
+.notebook-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr)); gap: 13px 14px; margin: 15px 0 4px; }
+.notebook-actions .notebook-action { justify-content: flex-start; gap: 11px; padding: 15px 13px; white-space: normal; line-height: 1.35; min-height: 54px; text-align: left; font-size: 14px; }
+.notebook-action svg { flex: none; }
+.notebook-actions .notebook-open { grid-column: 1 / -1; }
+.notebook-status { margin-top: 9px; overflow-wrap: anywhere; user-select: text; }
+.notebook-status.error { color: var(--red); }
+.notebook-status:empty { display: none; }
 .source-path-shared { font: 600 13px/1.6 var(--font-sans); overflow-wrap: anywhere; user-select: text; }
 .source-path-summary .source-path-edit { margin-top: 0; }
 .source-path-summary .source-path-edit > .btn { margin-top: 10px; }

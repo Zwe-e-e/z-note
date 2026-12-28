@@ -28,6 +28,7 @@ function harness({ pages: initialPages = [], images: initialImages = [] } = {}) 
     pages, settings: { tomb: {}, style: {} }, memoryOnly: false,
     async flush() {}, async flushDataWork() {}, hasUnsaved: () => false,
     async listBlobs() { return [...images.values()]; },
+    async wipeLocal() { pages.clear(); images.clear(); S.settings.tomb = {}; },
     blank: () => ({}), defaults: () => ({ tomb: {}, style: {} }),
     on() { return () => {}; }, emit() {}, saveSettings() {},
     imageRevision: () => 0, isDirty: () => false, get: id => pages.get(id),
@@ -118,6 +119,81 @@ async function remoteNotebook(p, im) {
   images.children.set(metadata.file, new MemoryFile(metadata.file, blob));
   return { root, images };
 }
+
+for (const mode of ['merge', 'replace']) {
+  test(mode + ' after a synced reset keeps the restored notebook and its photo on the next sync', async () => {
+    // Simulate a second PC with a fast clock. The reset can leave different
+    // deletion times for each record, including times later than Date.now().
+    const book = page({ id: 'book1', type: 'notebook', parentId: null, mod: Date.now() + 60000 });
+    const note = page({ content: { blocks: [
+      { id: 'block1', t: 'image', src: 'photo1' },
+      { id: 'block2', t: 'image', src: 'gone1' }
+    ] } });
+    const photo = image({ mod: Date.now() + 120000 });
+    const h = harness({ pages: [book, note], images: [photo] });
+    const { sync, settings, store } = h.ZN;
+    store.settings.tomb['i:gone1'] = Date.now() - 1000;
+    const data = JSON.parse(JSON.stringify(await settings.exportAll()));
+    const { root, images } = await remoteNotebook(note, photo);
+    Object.assign(sync, { dir: root, direct: true, state: 'ready' });
+    const seed = page({ id: 'seed1', type: 'notebook', parentId: null });
+    assert.equal(await sync.resetAll(() => h.pages.set(seed.id, seed)), true, sync.lastError);
+    const marks = { ...store.settings.tomb };
+    assert.equal(h.pages.has(note.id), false);
+    assert.equal(h.images.size, 0);
+    assert.equal(marks['i:gone1'], data.settings.tomb['i:gone1']);
+
+    const result = await settings.importData(data, mode);
+    assert.equal(result.pages, 2);
+    assert.equal(result.images, 1);
+    assert.equal(await sync.now(), true, sync.lastError);
+    for (const original of [book, note]) {
+      const restored = h.pages.get(original.id);
+      assert.ok(restored, 'sync removed restored ' + original.id);
+      assert.equal(restored.mod, marks['p:' + original.id] + 1);
+      assert.equal(restored.created, original.created);
+      assert.equal(restored.updated, original.updated);
+    }
+    assert.equal(h.images.get(photo.id).mod, marks['i:photo1'] + 1);
+    assert.equal(h.images.get(photo.id).created, photo.created);
+    assert.equal(await h.images.get(photo.id).blob.text(), await photo.blob.text());
+    assert.equal(h.pages.get(note.id).content.blocks[1].src, 'gone1');
+    assert.equal(store.settings.tomb['i:gone1'], marks['i:gone1']);
+    assert.equal(h.images.has('gone1'), false);
+    assert.equal(images.children.has('gone1.json'), false);
+
+    // A second device sees the restored data despite the folder's .del files.
+    const second = harness();
+    Object.assign(second.ZN.sync, { dir: root, direct: true, state: 'ready' });
+    assert.equal(await second.ZN.sync.now(), true, second.ZN.sync.lastError);
+    assert.equal(second.pages.get(note.id).parentId, book.id);
+    assert.equal(second.pages.get(book.id).mod, marks['p:book1'] + 1);
+    assert.equal(await second.images.get(photo.id).blob.text(), await photo.blob.text());
+    assert.equal(second.images.has('gone1'), false);
+  });
+
+  test(mode + ' adjusts only revisions at or below their own deletion time', async () => {
+    const h = harness();
+    h.ZN.store.settings.tomb = { 'p:note1': 300, 'i:photo1': 900, 'p:note2': 298, 'i:photo2': 895, 'p:other': 2000 };
+    await h.ZN.settings.importData(backup(
+      [page(), page({ id: 'note2' }), page({ id: 'note3' })],
+      [image(), image({ id: 'photo2' }), image({ id: 'photo3' })]
+    ), mode);
+    assert.deepEqual([...h.pages.values()].map(p => p.mod), [301, 300, 300]);
+    assert.deepEqual([...h.images.values()].map(i => i.mod), [901, 900, 900]);
+  });
+}
+
+test('merge compares original revisions before considering older backup records for recovery', async () => {
+  const local = page({ mod: 700, title: 'Newer local note' });
+  const h = harness({ pages: [local], images: [image({ mod: 1200 })] });
+  h.ZN.store.settings.tomb = { 'p:note1': 700, 'i:photo1': 1200 };
+  const result = await h.ZN.settings.importData(backup([page()], [image()]), 'merge');
+  assert.equal(result.pages, 0);
+  assert.equal(result.images, 0);
+  assert.deepEqual(h.pages.get(local.id), local);
+  assert.equal(h.images.get('photo1').mod, 1200);
+});
 
 test('backup round trip preserves image revision and a later sync cannot replace it with older bytes', async () => {
   const illustrated = page({ content: { blocks: [{ id: 'block1', t: 'image', src: 'photo1' }] } });

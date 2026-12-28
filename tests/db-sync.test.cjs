@@ -91,6 +91,25 @@ test('a transaction abort preserves the previous complete notebook', async () =>
   assert.deepEqual([...h.data.pages.keys()], ['oldnote']); assert.deepEqual([...h.data.blobs.keys()], ['oldimage']);
 });
 
+test('local-only restore disconnects even without settings and blocks the legacy folder fallback', async () => {
+  const h = harness();
+  h.data.meta.set('syncDir', 'legacy folder');
+  await h.db.syncBatch({ disconnectSync: true, pages: [{ id: 'recovered' }] });
+  assert.equal(h.transactions.length, 1);
+  assert.equal(h.data.pages.has('oldnote'), true);
+  assert.equal(h.data.pages.has('recovered'), true);
+  assert.deepEqual(h.data.meta.get('syncLocation'), { handle: null, direct: false });
+  assert.equal(h.data.meta.get('settings').name, 'Keep my name');
+});
+
+test('aborted local-only restore leaves the original folder connected and pages intact', async () => {
+  const h = harness({ failCommit: true });
+  await assert.rejects(h.db.syncBatch({ replace: true, disconnectSync: true, pages: [{ id: 'recovered' }], settings: { tomb: {} } }), /aborted/);
+  assert.deepEqual(h.data.meta.get('syncLocation'), { handle: 'unchanged source folder', direct: true });
+  assert.deepEqual([...h.data.pages.keys()], ['oldnote']);
+  assert.deepEqual([...h.data.blobs.keys()], ['oldimage']);
+});
+
 test('replacement clears old pages and photos in the same transaction', async () => {
   const h = harness();
   await h.db.syncBatch({ replace: true, pages: [{ id: 'selectednote' }], images: [{ id: 'selectedimage', blob: new Blob(['selected']) }] });

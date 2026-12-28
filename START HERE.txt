@@ -1,69 +1,55 @@
-Z NOTE - PORTABLE BROWSER APP
-Version 2.9.0 - Windows portable build
-Check your installed version at the bottom of the sidebar or in Style & data.
-Use "Check for updates" in the sidebar or Style & data > Updates.
+Z NOTE FOR WINDOWS
+Version 2.10.0
 
-NEW IN 2.9.0 - SYNC AN EXISTING GOOGLE DRIVE FOLDER WITH IPHONE
-1. Before switching, finish your current sync. Use Style & data > Sync &
-   backup to download a backup. Keep your previous folder as a separate copy.
-2. In Google Drive on the web, check that My Drive contains one real folder
-   called "Z Note notebook". Keep its pages, images and deleted subfolders,
-   even if empty. This option opens an existing folder. A shortcut, backup
-   file or mobile single-file notebook uses a different format.
-3. On Windows, launch Z Note.exe from your usual location and choose Source
-   folder > Connect Google Drive > Sign in with Google. Google Drive for
-   desktop is optional. The Windows launcher handles the connection.
-4. Sign in with the account that holds the folder. Google requests full
-   Drive permission. Z Note limits folder sync to the notebook above.
-   Review the location, then choose Open folder. If asked, download a backup
-   first. "Combine both" syncs ALL local notebooks, photos, receipts, trash
-   and deletion records. Only proceed if you can share these with that account.
-5. Press Sync now and wait for success. On iPhone, use Cloud sync > Open PC
-   folder in Google Drive with the same account. Sync before switching devices.
-   The newer copy of a page wins, so edit on one device at a time.
+Open Z Note.exe. Keep the app folder beside it. Close other Z Note windows
+before restoring. Keep your original backup.
 
-Offline edits stay local until you sync again. Each file can be up to 100 MiB.
-Signing out stops Google Drive sync on this PC and keeps local and cloud copies.
-You can reconnect the old folder later. Changes do not sync to both locations.
+Click Source folder in the sidebar or Style & data > Sync & backup.
 
-This ZIP contains no Google credentials. Setup is per Windows user. On a new
-PC, use the trusted Desktop app OAuth client JSON for a Google Cloud project
-with the Drive API enabled, stored outside synced folders. During testing,
-the Google account must be a test user of that project.
+  Download backup            Save a separate copy on this PC.
+  Restore from backup        Choose a Z Note backup (.json).
+  Open from existing folder  Choose your Z Note notebook folder or its parent.
+  Save to local folder       Choose a location on this PC. No sign-in required.
+  Save on Google Drive       Sign in, check the file name and click Save.
 
-INCLUDED SINCE 2.8.0 - BOOKING DATES, YOUR LOGO AND BACKUP FIXES
-In Add expense or Edit expense, tick "Add start and end dates" for hotel stays,
-bookings or services. Choose both dates; the end must be on or after the start.
-The range appears below the expense title and stays with its receipts through
-Undo/Redo, search, backups and folder sync. The original Date still decides
-which budget period includes the full amount. Costs are not split across days.
-Untick the option to remove the range. Use v2.8.0 or later on each PC to view
-and edit booking dates.
+If your notes are already open, choose where to save them.
+Restoring a backup turns off sync on this PC after the restore succeeds.
+If prompted, Add keeps both sets of pages and uses the newer edit for
+matching pages. Replace replaces the current local pages and attachments.
 
-Choose your top-left logo in Style & data > Style > Sidebar logo. PNG, JPG and
-WebP images up to 5 MB are supported; Reset to Z restores the original mark.
-The choice is saved on this device and included in backups. Z Note and the
-installed version remain visible at the bottom of the sidebar.
+LOCAL FOLDER
+Choose a location such as Documents. Z Note creates a Z Note notebook
+folder for your pages, photos and receipts. It also saves items in Trash.
+Future changes sync to that folder while Z Note has access. Choose a
+location outside OneDrive or other cloud folders for a local-only copy.
+Z Note syncs with one location at a time. Switching from Google Drive keeps
+your previous Drive file. Download backup makes a separate snapshot.
 
-Backup restore now checks required note/board photos before replacing notes.
-Missing or unreadable photos stop the restore and keep the existing notebook.
-Intentional deleted-photo placeholders need their saved deletion record;
-budget receipts remain required. New backups preserve photo modification
-times so older synced bytes cannot replace a newer restored image. Merge also
-keeps newer favourites and notebook moves and rejects duplicate asset IDs or
-incompatible photo/receipt replacements before committing changes.
-Old backups cannot recover modification timestamps that were already omitted.
+GOOGLE DRIVE
+Google Drive sync is optional and in testing. Built-in Google sign-in is
+limited to approved test accounts. Local folders work without Google.
+The first save puts all your notebooks, photos, receipts and trash into one
+file in My Drive. The file size limit is 100 MiB including encoded attachments.
+Only save data you are allowed to put in that account. A successful save
+switches sync to that file. Your previous folder stays in place.
+Later changes and deletions sync to that same file.
+
+On iPhone, choose Cloud sync > Open from Google Drive. Use the same account
+and select the file saved on your PC. Wait for sync before switching devices.
+When two devices change the same page, the newer copy wins.
+
+Right-click Source folder to manage a connection, open an existing Drive
+file on another PC or sign out. The separate option for a copied PC folder
+needs full Drive permission. Save on Google Drive uses limited file access.
+
+Your notes are stored in your browser profile. Keep a separate backup.
+To update, open Check for updates and choose Install update automatically.
+Keep using the same app folder and browser profile on this PC.
 
 INCLUDED SINCE 2.7.0 - OPTIONAL CODEX SETUP
 Search selected notebooks, update permitted tasks, and record completed work
 when you ask in a Codex chat. The full portable ZIP includes the installer.
 Normal note-taking needs no Codex installation or AI account.
-
-Already using automatic updates? The automatic update package contains only
-the core app. Download the full v2.9.0 portable ZIP to get
-the optional Codex installer. You can extract it into a separate folder just
-to run the installer. Continue opening your updated Z Note app from its
-usual location to keep using your notes and source-folder settings.
 
 1. Extract the complete new Z Note ZIP. Keep its app folder beside Z Note.exe.
 2. Install and sign in to Codex first:
@@ -96,240 +82,6 @@ The Codex installer does not connect ChatGPT web. The ChatGPT website needs
 a separate authenticated server or Secure MCP Tunnel and account setup:
 https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
 
-NEW IN 2.6.3
-The icon launcher locates the app beside the actual running Z Note.exe.
-Opening errors now identify missing files and access problems, with the full
-application, page and Windows-helper paths. If only the helper is missing,
-the launcher explains that background Keep Awake and automatic installation
-are unavailable, then opens the same local page in browser mode. A present
-helper still follows the normal startup route; startup and access errors do
-not silently switch modes. Both the full portable ZIP and v2.6.3 automatic
-update include this updated icon launcher. Notes, browser storage and this
-PC's source-folder settings are kept.
-
-IF THE Z ICON DOES NOT OPEN
-Try Open Z Note.cmd from the same extracted app folder. Keep the exact error
-message and full paths for diagnosis. CMD can also open browser mode when the
-helper is missing, so opening through CMD alone does not confirm the helper
-is working. Keep using the same app location and browser profile for your notes.
-The reported failure on another PC could not be reproduced; v2.6.3 improves
-path resolution and diagnostics but does not bypass Windows access restrictions.
-
-NEW IN 2.6.2
-Failed updates offer Back to my notes when the helper confirms the app was not
-changed or was restored. An unconfirmed update still offers Close Z Note so
-recovery can finish safely. Read-only app files stop installation with a clear
-message before any app file changes. Notes and recovery backups are preserved.
-Recovery validates the complete file list and all original backup files before
-restoring anything. Files already restored to their original bytes are kept.
-The sync permission banner includes Locate notebook on this PC: select this
-PC's copy of the same notebook when the OneDrive path differs.
-Board Ctrl/Command + wheel zoom now uses about 5% per mouse-wheel step instead
-of 18%, with gentler trackpad zoom and smooth movement through 100%.
-
-IF AN OLDER UPDATE WINDOW IS ALREADY STUCK
-After an error appears, use the Windows title-bar X or Alt+F4 to close it, then
-reopen the same Z Note.exe once for recovery. If the icon cannot open, try
-Open Z Note.cmd from that same app folder and keep the exact error and paths.
-An older open window cannot gain the new recovery buttons until it loads the
-updated application.
-If it opens, save a fresh backup from Style & data > Sync & backup. If recovery
-still fails, retain the automatic JSON backup shown in the error and preserve
-the old app and notebook folders for diagnosis. Do not delete update recovery
-files, clear browser data, or overwrite a partly recovered app. A new app
-location can have separate browser storage and needs its own folder permission.
-
-NEW IN 2.6.1
-The expense Category dropdown includes categories already used on your expense
-pages, across all dates. Choose one or type a new category; blank uses Other.
-Budget & expenses now has a Period selector: Monthly, Weekly, Yearly or Project.
-Weeks run Monday to Sunday. Project lets you save a custom start and end date;
-both dates are included in the expense list, totals and category pie chart.
-Use one expense page per project and give the page your project's name.
-Set a separate budget for the selected week, month, year or project date range.
-Changing a project range keeps its previous budget saved for the original dates.
-All expenses and receipts are kept, including those outside the selected period.
-Existing pages stay monthly until you change them. The chosen mode and project
-dates are remembered and included in sync/backups. Ctrl+Z can undo these changes.
-Older v2.6.0 copies retain these settings but only display monthly reports;
-use v2.6.1 or later on each PC for the new period controls and category suggestions.
-
-If the app files are already updated but an old window is still open, use Reload
-installed version to save your notes and load the installed app. Update errors
-now provide a safe way to return to your notes or close Z Note for recovery.
-Long recovery-backup paths wrap inside the dialog.
-Source folder and Sync & backup show the same "Folder on this PC" panel.
-Paste the selected folder's full address from File Explorer once, then use
-Copy path or Copy sync instructions. For recognizable OneDrive locations, the
-panel also shows where to find the notebook inside that OneDrive account.
-The other PC's drive letter or user folder may differ. Open existing notebook
-on that PC and select the same shared notebook; copying a path does not sync it.
-
-NEW IN 2.6.0
-Donate now offers PayLah for Singapore (SGD), alongside PayPal (USD). Scan the
-owner's QR and review the recipient and amount in PayLah before confirming.
-Save QR image keeps the original image. All donations remain optional.
-Open a notebook and choose New budget & expenses, or use New > Budget & expenses.
-Set a budget for each month, add expenses, and see monthly totals and a category
-pie chart. Each page starts in SGD. Changing currency changes labels only; it
-does not convert existing amounts.
-Attach PDF, PNG, JPG or WebP receipts and invoices to each expense (up to 10 MB
-per file). Receipts are included in backups and source-folder sync. Click a
-receipt name to download it. Save or cancel an expense draft before exporting.
-Remove a budget page through its page menu; it can be restored from Trash.
-Use Ctrl+Z to undo saved budget changes and task actions. Redo with Ctrl+Y or
-Ctrl+Shift+Z. While typing, these shortcuts apply to the text field. Undo history
-lasts while that page stays open; reopening or incoming sync resets it.
-Update ALL PCs to 2.6.0 or later before sharing notebooks with budget pages or
-restoring their backups. Older versions cannot read budget pages and may omit
-them from a restored backup. Save a backup before updating your other PCs.
-
-ALSO INCLUDED SINCE 2.5.1
-Z Note is released under the MIT open-source license, with third-party credits.
-Donate in the app or on the download page to support development.
-Donations are optional. All features remain free, and notes and source-folder
-settings are unchanged. The full license and credits appear at the end of this guide.
-
-ALSO INCLUDED SINCE 2.5.0
-Switch Tasks and individual lists between 1 column and A/B/C priority columns.
-Drag tasks between priorities while keeping their original lists. Existing
-task content and stored priorities stay unchanged until you adjust them.
-Board sticky notes snap to nearby notes with alignment guides; hold Ctrl
-(Command on Mac) to move freely. The full download starts with the blue Z icon.
-The notebook format and source-folder settings remain compatible.
-
-GET STARTED
-1. Extract the ZIP completely. Keep the whole "Z Note" folder together.
-   Do not run the app from inside the ZIP preview.
-2. On Windows, double-click "Z Note.exe" (the blue Z icon). It opens Z Note
-   in Chrome or Edge with background Keep Awake and automatic updates.
-   "Open Z Note.cmd" also works. Keep the whole extracted folder together;
-   the icon launcher still works after moving that folder to another PC.
-   You can also open "Z Note.html" directly in a desktop browser, with
-   visible-window Keep Awake and manual updates. No installer or account is needed.
-3. In the first-run setup dialog, click "Choose source folder".
-4. Select the extracted "Z Note" folder (the folder containing this file),
-   or another location where you want to keep your notebook.
-5. Allow the browser to access that folder. Z Note creates a new
-   "Z Note notebook" folder inside it for your pages and pictures.
-   Already have notes on another PC? Use "Open existing notebook" instead,
-   then select "Z Note notebook" itself or the folder containing it.
-
-The app files work offline after extraction. Keep the app subfolder beside
-Z Note.html. Screen capture and folder access still depend on your browser
-and its permissions. Desktop Chrome or Edge is recommended for folder access.
-
-YOUR NOTES AND BACKUPS
-Your notes are stored in this browser on this device. Choosing a source folder
-also keeps a file copy in "Z Note notebook". Your private notes are not included
-in the public download and are not sent to the Z Note GitHub repository.
-
-If you already have a "Z Note notebook" folder, use "Open existing notebook".
-Choose that folder itself OR the folder containing it. Z Note reconnects to it.
-When both places hold notes, follow the app's choices to combine or use the
-folder's notebook.
-
-If the browser asks again after reopening, click "Allow" in Z Note to resume
-folder access. You can manage the folder and download or restore a backup in:
-    Style & data > Sync & backup
-
-This dialog always shows the connected notebook folder location. If the full
-path is not saved, paste the selected folder's full path from File Explorer
-and click Save full path. It stays visible here, with a Copy path button.
-Browsers cannot discover the full path automatically. Use Edit path if you
-move or rename the folder; the saved display path does not move your notes.
-
-SOURCE FOLDER LOCATION
-The bottom of the sidebar shows your source folder and "Z Note notebook".
-Click it for the full details, Copy location, Locate folder, Sync now,
-and Open existing notebook.
-Browsers hide the complete Windows path. To display it, paste the selected
-folder's path from File Explorer into "Selected folder's full path".
-This optional label stays in this browser; it does not move your notes or
-change the folder connection.
-
-"Use browser storage" lets you start without a folder. Browser storage does
-not travel with the app folder, and clearing site data can erase it. Download
-backups regularly. If storage is blocked, the app offers a temporary session;
-download a backup before closing it.
-
-MOVING TO ANOTHER COMPUTER
-Open Z Note on the other PC and choose "Open existing notebook" in setup,
-Source folder, or Style & data > Sync & backup. Select "Z Note notebook"
-itself or its parent. Allow folder access in the browser on each PC.
-
-For changes to travel between PCs, use the same notebook in OneDrive,
-another desktop sync service, or a shared network folder:
-1. On the first PC, press "Sync now" in Source folder or Sync & backup.
-2. Wait for OneDrive or your folder service to finish uploading.
-3. On the other PC, wait for the files to finish downloading, then press
-   "Sync now" in Z Note to load the changes.
-
-Work on one PC at a time. Concurrent changes to the same page can overwrite
-each other: the newer change wins. A one-time folder copy moves your notes
-but does not carry later changes between PCs.
-
-You can also download a backup on the old computer and restore it through
-Style & data > Sync & backup on the new computer. Browser storage and folder
-permissions are separate on each PC; they do not travel with the app folder.
-
-SHARING AND UPDATING
-Share the original "Z-Note-Portable.zip" download with other people. Each
-person creates their own notebook. Do not share your working folder or your
-"Z Note notebook" folder unless you intend to share its private contents.
-
-Click "Check for updates" to compare your version with the latest stable
-GitHub release. Checks, downloads and Google Drive sync need internet access.
-If the check fails, retry later or use the official releases page. Your notes,
-pictures and source-folder path are not sent to GitHub.
-
-ONE-TIME UPDATE FROM v2.4.2 OR EARLIER
-Z Note has moved to Zwe-e-e/z-note on GitHub. Already-installed older versions
-cannot install from the new address automatically. Download the update ZIP:
-https://github.com/Zwe-e-e/z-note/releases/download/v2.5.0/Z-Note-v2.5.0-Portable.zip
-
-1. Save a backup from Style & data > Sync & backup. Confirm the JSON file
-   has finished saving before continuing.
-2. Close all Z Note windows and extract the update ZIP into a separate folder.
-3. Copy the application files from its "Z Note" folder into your original
-   Z Note app folder, replacing matching program files. Keep "Z Note notebook"
-   and all backups. Do not delete your original folder.
-4. Reopen through your existing shortcut or "Open Z Note.cmd", using the same
-   folder and browser profile. Check your notes and source-folder settings.
-
-The update ZIP keeps the existing launcher. The full portable download adds
-the new "Z Note.exe" icon launcher and is the usual choice for a new installation.
-Use the new download page: https://zwe-e-e.github.io/z-note/
-The old GitHub Pages address does not redirect to the new page.
-
-AUTOMATIC UPDATES ON WINDOWS FROM v2.5.0
-Open "Z Note.exe" or "Open Z Note.cmd". Later releases from the new repository
-can use "Check for updates" > "Install update automatically". Close other
-Z Note windows and keep this window open while it works. Z Note saves a recovery
-backup, shows its path, verifies the download and updates the application files
-in place. Notes, pictures, source-folder settings and display settings are kept.
-
-The v2.9.0 automatic update includes the icon launcher and AI connection panel.
-Its 38 core application files match the full portable download. The optional
-Codex installer is included only in the full 49-file portable ZIP.
-For direct HTML use, save a backup and use the manual copy steps above with
-the full v2.9.0 ZIP, keeping the original app location, notebook and backups.
-
-Keep the recovery backup until you have checked your notes. If the update
-result cannot be confirmed, follow the instruction to close and reopen the
-launcher so recovery can finish. The manual copy steps above also work when
-opening the HTML directly or when the launcher is unavailable.
-
-Keep the same app location and browser profile to retain notes and folder
-settings. If you choose a new app location, use "Open existing notebook"
-and select "Z Note notebook" itself or its parent. If your notes were kept
-only in browser storage, restore your JSON backup through Style & data >
-Sync & backup > Restore from a file, then choose "Add to my notebook".
-Copying the app does not copy browser data.
-
-For the hosted web app, save a backup first, then refresh the page in the same
-browser profile. The hosted and downloaded apps use separate browser storage;
-reconnect the notebook folder or restore your backup when moving between them.
 
 KEEP AWAKE
 On Windows, open "Z Note.exe", then click "Keep Awake" beside "Snip".

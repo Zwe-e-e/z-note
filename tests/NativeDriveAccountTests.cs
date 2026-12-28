@@ -52,6 +52,12 @@ namespace ZNote.NativeHost
             Check(RandomValue().Length == 43 && RandomValue() != RandomValue(), "Random verifier");
             Check(Form("code", "x+y/z", "scope", "a b") == "code=x%2By%2Fz&scope=a%20b", "Form encoding");
             Check(Callback(Request, Host, "test") == "x/y", "Valid response");
+            string limited = Request.Replace("test", "test&scope=" + Uri.EscapeDataString(FileScope));
+            string combined = limited.Replace(" HTTP/", "+" + Uri.EscapeDataString(Scope) + " HTTP/");
+            Check(Callback(limited, Host, "test", true) == "x/y", "File-only callback");
+            Check(Callback(limited, Host, "test") == "", "Folder callback requires Drive scope");
+            Check(Callback(combined, Host, "test", true) == "", "File-only callback rejects broader grant");
+            Check(Callback(combined, Host, "test") == "x/y", "Folder callback accepts combined Drive scope");
             Check(Callback(Request, Host, "wrong") == null, "Wrong state");
             Check(Callback(Request.Replace("test", "test&state=test"), Host, "test") == null, "Duplicate state");
             Check(Callback(Request.Replace("test", "test&%63ode=ab"), Host, "test") == null, "Duplicate code");
@@ -90,10 +96,10 @@ namespace ZNote.NativeHost
             finally { listener.Stop(); }
         }
 
-        private static Tokens Reply(int status, object values, string prior)
+        private static Tokens Reply(int status, object values, string prior, bool fileOnly = false, bool publicClient = false)
         {
             using (var input = new MemoryStream(Encoding.UTF8.GetBytes(Json().Serialize(values))))
-                return ReadTokenReply(status, input, prior);
+                return ReadTokenReply(status, input, prior, fileOnly, publicClient);
         }
         private static Tokens TokenChecks()
         {
@@ -123,6 +129,97 @@ namespace ZNote.NativeHost
             catch (IOException) { rejected = true; }
             Check(rejected, "Redirect rejected");
             return tokens;
+        }
+
+        private static void PublicClientChecks(string temp, Tokens folderTokens)
+        {
+            const string appId = "987654321-SYNTHETIC.apps.googleusercontent.com";
+            string page = Path.Combine(temp, "public.html");
+            using (var folder = new DriveAccount(page, temp, false, appId))
+            using (var files = new DriveAccount(page, temp, true, appId))
+            using (var reopened = new DriveAccount(page, temp, true, appId))
+            using (var oldBuild = new DriveAccount(page, temp))
+            {
+                try
+                {
+                    Check(!oldBuild.Configured && folder.Configured && files.Configured, "Build ID enables both modes");
+                    Check(!File.Exists(files.configPath), "No client file provisioned");
+                    Check(oldBuild.accountPath == folder.accountPath && files.accountPath != folder.accountPath,
+                        "Original folder account retained and limited account isolated");
+                    Client client = files.CurrentClient();
+                    Check(client.Id == appId && client.Secret == null, "Build ID has no secret");
+                    string fileUrl = files.AuthorizationUrl(client, "http://127.0.0.1:1234/", "state", "verifier");
+                    string folderUrl = folder.AuthorizationUrl(client, "http://127.0.0.1:1234/", "state", "verifier");
+                    Check(fileUrl.Contains("&scope=" + Uri.EscapeDataString(FileScope) + "&") &&
+                        fileUrl.Contains("code_challenge_method=S256") && !fileUrl.Contains("client_secret"),
+                        "Limited authorization request");
+                    Check(folderUrl.Contains("&scope=" + Uri.EscapeDataString(Scope) + "&"), "Full folder request");
+                    foreach (string grant in new string[] { "grant_type=authorization_code", "grant_type=refresh_token" })
+                        Check(TokenForm(client, grant) == "client_id=" + appId + "&" + grant, "Secret omitted from public request");
+
+                    var grantData = new Dictionary<string, object> {
+                        { "token_type", "Bearer" }, { "access_token", "SYNTHETIC-FILE-A" }, { "expires_in", 3600 },
+                        { "refresh_token", "SYNTHETIC-FILE-R" }, { "scope", FileScope }
+                    };
+                    Tokens limited = Reply(200, grantData, null, true, true);
+                    Reject(delegate { Reply(200, grantData, null, false, true); }, "NotAllowedError");
+                    foreach (string scope in new string[] { Scope, Scope + " " + FileScope, FileScope + " unrelated", "" })
+                    {
+                        grantData["scope"] = scope;
+                        Reject(delegate { Reply(200, grantData, null, true, true); }, "NotAllowedError");
+                        Reject(delegate { Reply(200, grantData, limited.Refresh, true, true); }, "NotAllowedError");
+                    }
+                    Reject(delegate { Reply(400, new { error = "invalid_request", error_description =
+                        "client_secret is missing SYNTHETIC" }, null, true, true); }, "NotSupportedError");
+                    Reject(delegate { Reply(401, new { error = "invalid_client" }, limited.Refresh, true, true); }, "NotSupportedError");
+                    Reject(delegate { files.Install(client, files.Current(), folderTokens); }, "InvalidStateError");
+                    Reject(delegate { folder.Install(client, folder.Current(), limited); }, "InvalidStateError");
+                    folder.Install(client, folder.Current(), folderTokens);
+                    var keys = new Dictionary<string, string> { { "pages", "p" }, { "images", "i" }, { "deleted", "d" } };
+                    folder.Select("F", keys);
+                    Check(folder.Connected && !files.Connected && files.FolderId == null, "No reuse of existing folder grant");
+                    File.Copy(folder.accountPath, files.accountPath);
+                    Reject(delegate { files.Current(); }, "NotAllowedError");
+                    File.Delete(files.accountPath);
+                    files.Install(client, files.Current(), limited);
+                    Reject(delegate { files.Select("F", keys); }, "InvalidStateError");
+                    Check(reopened.Connected && reopened.Current().Refresh == limited.Refresh &&
+                        folder.Current().Refresh == folderTokens.Refresh, "Independent refresh grants");
+                    Check(files.Token() == limited.Access && folder.Token() == folderTokens.Access, "Independent access tokens");
+                    grantData.Remove("scope");
+                    grantData["refresh_token"] = "SYNTHETIC-ROTATED";
+                    files.Install(client, files.Current(), Reply(200, grantData, limited.Refresh, true, true));
+                    Check(reopened.Current().Refresh == "SYNTHETIC-ROTATED" && folder.Current().Refresh == folderTokens.Refresh,
+                        "Limited token rotation leaves folder grant untouched");
+                    Tokens revoked = Reply(400, new { error = "invalid_grant" }, "SYNTHETIC-ROTATED", true, true);
+                    Reject(delegate { files.Install(client, files.Current(), revoked); }, "NotAllowedError");
+                    Check(!files.Connected && folder.Connected && folder.FolderId == "F", "Limited grant revoked independently");
+                    files.Install(client, files.Current(), limited);
+                    files.SignOut();
+                    Check(!reopened.Connected && folder.Connected && folder.FolderId == "F", "Limited sign-out isolated");
+                    files.Install(client, files.Current(), limited);
+                    folder.SignOut();
+                    Check(files.Connected && reopened.Connected && !folder.Connected, "Folder sign-out isolated");
+                    oldBuild.ConfigureClient(appId, "SYNTHETIC-SAME-ID");
+                    Check(files.CurrentClient().Secret == null && files.Connected &&
+                        folder.CurrentClient().Secret == "SYNTHETIC-SAME-ID", "Limited sign-in uses the built-in public ID even on the publisher PC");
+                    oldBuild.ConfigureClient("12345678-SYNTHETIC.apps.googleusercontent.com", "SYNTHETIC-SECRET");
+                    Client local = files.CurrentClient();
+                    Check(local.Id != appId && !files.Connected && folder.CurrentClient().Id == local.Id, "Existing local override wins");
+                    Check(TokenForm(local, "grant_type=refresh_token").Contains("&client_secret=SYNTHETIC-SECRET&"),
+                        "Local client credentials retained");
+                    Check(!files.AuthorizationUrl(local, "http://127.0.0.1:1234/", "state", "verifier").Contains(local.Secret),
+                        "Local secret excluded from authorization URL");
+                    oldBuild.Install(local, oldBuild.Current(), folderTokens);
+                    Check(folder.Connected && folder.Current().Refresh == folderTokens.Refresh, "Existing folder connection reusable");
+                }
+                finally
+                {
+                    File.Delete(files.configPath);
+                    File.Delete(files.accountPath);
+                    File.Delete(folder.accountPath);
+                }
+            }
         }
 
         private static void AccountChecks(string temp, Tokens tokens)
@@ -198,7 +295,7 @@ namespace ZNote.NativeHost
                         account.signIn = pending;
                         account.CancelSignIn();
                         Check(pending.IsCancellationRequested, "Cancel pending sign-in");
-                        Reject(delegate { Exchange(client, "", null, pending.Token); }, "AbortError");
+                        Reject(delegate { account.Exchange(client, "", null, pending.Token); }, "AbortError");
                         account.signIn = null;
                     }
                 }
@@ -220,7 +317,12 @@ namespace ZNote.NativeHost
             if (args.Length == 1 && args[0] == "--loopback") LoopbackCheck();
             string temp = Path.Combine(Path.GetTempPath(), "ZNoteDriveAccount-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
-            try { AccountChecks(temp, TokenChecks()); }
+            try
+            {
+                Tokens folderTokens = TokenChecks();
+                AccountChecks(temp, folderTokens);
+                PublicClientChecks(temp, folderTokens);
+            }
             finally { Directory.Delete(temp); }
             Console.WriteLine("Drive account checks passed: " + checks);
         }

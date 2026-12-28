@@ -12,7 +12,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $projectRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $outputDirectory = Join-Path $projectRoot $(if ($Preview) { '.public-release/codex-preview' } else { 'downloads' })
 $version = [IO.File]::ReadAllText((Join-Path $projectRoot 'VERSION.txt')).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION.txt must contain an app release version such as 2.2.0.' }
+$previewVersion = $version -cmatch '^\d+\.\d+\.\d+-preview\.[1-9]\d*$'
+if ($previewVersion -and (!$Preview -or $UpdateAsset -or $LegacyUpdater)) {
+    throw 'Test versions may only be packaged with -Preview as a separate portable ZIP.'
+}
+if (!$previewVersion -and $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Z Note release version.' }
 # Current-org helpers (v2.5.0+) accept the icon launcher. Include it in the
 # canonical update asset so launcher fixes reach installed applications too.
 # Keep the older 37-file option for rebuilding historical migration packages.

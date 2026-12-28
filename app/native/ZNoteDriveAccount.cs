@@ -19,9 +19,11 @@ namespace ZNote.NativeHost
         private const string AuthorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth";
         private const string TokenUrl = "https://oauth2.googleapis.com/token";
         private const string Scope = "https://www.googleapis.com/auth/drive";
+        private const string FileScope = Scope + ".file";
         private const int MaxBytes = 65536;
         private static readonly string[] Sections = { "pages", "images", "deleted" };
-        private readonly string configPath, accountPath;
+        private readonly string configPath, accountPath, publicClientId;
+        private readonly bool fileOnly;
         private readonly object gate = new object(), refreshGate = new object();
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private CancellationTokenSource signIn;
@@ -29,25 +31,32 @@ namespace ZNote.NativeHost
         private DateTime expires;
         private bool disposed;
 
-        internal DriveAccount(string page) : this(page, Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Z Note", "Google Drive")) { }
+        internal DriveAccount(string page) : this(page, false) { }
+        internal DriveAccount(string page, bool fileOnly) : this(page, Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Z Note", "Google Drive"),
+            fileOnly, BuiltInClientId()) { }
 
-        private DriveAccount(string page, string storage)
+        private DriveAccount(string page, string storage, bool fileOnly = false, string publicClientId = null)
         {
+            this.fileOnly = fileOnly;
+            this.publicClientId = publicClientId;
             configPath = Path.Combine(storage, "desktop-client.bin");
             byte[] key = Encoding.UTF8.GetBytes(Path.GetFullPath(page).ToUpperInvariant());
+            // Keep the original folder account filename and DPAPI entropy. A
+            // drive.file session must never reuse or replace a full Drive grant.
             using (SHA256 sha = SHA256.Create())
-                accountPath = Path.Combine(storage, BitConverter.ToString(sha.ComputeHash(key)).Replace("-", "") + ".bin");
+                accountPath = Path.Combine(storage, BitConverter.ToString(sha.ComputeHash(key)).Replace("-", "") +
+                    (fileOnly ? ".file.bin" : ".bin"));
         }
 
         private static DriveError Login()
-        { return new DriveError("NotAllowedError", "Sign in to Google Drive and allow access to the PC notebook."); }
+        { return new DriveError("NotAllowedError", "Sign in to Google Drive and allow access to the requested notebook."); }
         private static DriveError StorageError()
         { return new DriveError("NotAllowedError", "Windows could not read or save the protected Google Drive connection."); }
         private static DriveError Cancelled()
         { return new DriveError("AbortError", "Google sign-in was cancelled."); }
         private static DriveError Changed()
-        { return new DriveError("InvalidStateError", "The Google Drive connection changed. Check the connected folder and try again."); }
+        { return new DriveError("InvalidStateError", "The Google Drive connection changed. Check the connected notebook and try again."); }
         private static DriveError InvalidConfig()
         { return new DriveError("DataError", "Choose the original Google Desktop app client JSON from a local folder outside OneDrive."); }
 
@@ -190,10 +199,34 @@ namespace ZNote.NativeHost
             ConfigureClient(id, secret);
         }
 
+        private static bool ValidClientId(string id)
+        { return id != null && Regex.IsMatch(id, @"\A[0-9]{1,30}-[A-Za-z0-9_-]{1,200}\.apps\.googleusercontent\.com\z"); }
+
+        // The build can include a public desktop ID. Preserve v2.9 folder
+        // accounts and custom clients. Use the same ID-only flow on the
+        // publisher's PC as on a fresh PC for the new per-file connection.
+        private static string BuiltInClientId()
+        {
+            using (Stream input = typeof(DriveAccount).Assembly.GetManifestResourceStream("ZNote.GoogleClientId"))
+            {
+                if (input == null) return null;
+                string id = Encoding.ASCII.GetString(ReadBounded(input));
+                return ValidClientId(id) ? id : null;
+            }
+        }
+
+        private Client CurrentClient()
+        {
+            Client local = Read<Client>(configPath);
+            if (fileOnly && ValidClientId(publicClientId) && (local == null || local.Id == publicClientId))
+                return new Client { Id = publicClientId };
+            if (local != null) return local;
+            return ValidClientId(publicClientId) ? new Client { Id = publicClientId } : null;
+        }
+
         internal void ConfigureClient(string id, string secret)
         {
-            if (id == null || !Regex.IsMatch(id, @"\A[0-9]{1,30}-[A-Za-z0-9_-]{1,200}\.apps\.googleusercontent\.com\z") ||
-                !Printable(secret) || secret.Length > 512)
+            if (!ValidClientId(id) || !Printable(secret) || secret.Length > 512)
                 throw new DriveError("DataError", "Check the Google Desktop client ID and secret.");
             Client client = new Client { Id = id, Secret = secret };
             lock (gate)
@@ -207,10 +240,10 @@ namespace ZNote.NativeHost
         private Account Current() { return Read<Account>(accountPath) ?? new Account(); }
         private static bool Authorized(Account account, Client client)
         { return client != null && account.ClientId == client.Id && Printable(account.Refresh); }
-        internal bool Configured { get { return Read<Client>(configPath) != null; } }
+        internal bool Configured { get { return CurrentClient() != null; } }
         internal bool Connected
         {
-            get { lock (gate) return !disposed && signIn == null && Authorized(Current(), Read<Client>(configPath)); }
+            get { lock (gate) return !disposed && signIn == null && Authorized(Current(), CurrentClient()); }
         }
         internal string FolderId { get { return Current().Folder; } }
         internal Dictionary<string, string> Directories
@@ -218,7 +251,7 @@ namespace ZNote.NativeHost
 
         internal void Select(string id, Dictionary<string, string> dirs)
         {
-            if (dirs == null || dirs.Count != Sections.Length || !ValidId(id)) throw Changed();
+            if (fileOnly || dirs == null || dirs.Count != Sections.Length || !ValidId(id)) throw Changed();
             HashSet<string> unique = new HashSet<string> { id };
             Dictionary<string, string> copy = new Dictionary<string, string>();
             foreach (string name in Sections)
@@ -232,7 +265,7 @@ namespace ZNote.NativeHost
                 if (disposed || signIn != null) throw Changed();
                 Mutate(delegate {
                     Account saved = Current();
-                    if (!Authorized(saved, Read<Client>(configPath))) throw Login();
+                    if (!Authorized(saved, CurrentClient())) throw Login();
                     if (saved.Folder != null)
                     {
                         if (saved.Folder != id || saved.Dirs == null) throw Changed();
@@ -269,9 +302,19 @@ namespace ZNote.NativeHost
                 return Base64Url(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
         }
 
+        // An explicitly granted scope must correspond to this connection. In
+        // particular a file-only connection cannot accept a combined grant.
+        private static bool AcceptsScope(string scope, bool fileOnly)
+        {
+            if (String.IsNullOrEmpty(scope)) return false;
+            HashSet<string> granted = new HashSet<string>(scope.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            if (fileOnly) return granted.Count == 1 && granted.Contains(FileScope);
+            return granted.Contains(Scope) && granted.IsSubsetOf(new string[] { Scope, FileScope });
+        }
+
         // Accept only a single GET on the exact bound authority and path. Ignore
         // probes (including favicons) without consuming the real sign-in attempt.
-        private static string Callback(string headers, string authority, string state)
+        private static string Callback(string headers, string authority, string state, bool fileOnly = false)
         {
             string[] lines = headers.Split(new string[] { "\r\n" }, StringSplitOptions.None);
             string[] request = lines[0].Split(' ');
@@ -294,13 +337,14 @@ namespace ZNote.NativeHost
                 if (query.ContainsKey(name)) return null;
                 query.Add(name, Uri.UnescapeDataString(pair.Substring(equals + 1).Replace('+', ' ')));
             }
-            string actual, code;
+            string actual, code, scope;
             if (!query.TryGetValue("state", out actual) || state != actual) return null;
             if (query.ContainsKey("error")) return "";
+            if (query.TryGetValue("scope", out scope) && !AcceptsScope(scope, fileOnly)) return "";
             return query.TryGetValue("code", out code) && Printable(code) ? code : null;
         }
 
-        private static string Receive(TcpClient client, string authority, string state, CancellationToken cancel)
+        private static string Receive(TcpClient client, string authority, string state, CancellationToken cancel, bool fileOnly = false)
         {
             using (cancel.Register(client.Close))
             using (NetworkStream stream = client.GetStream())
@@ -317,7 +361,7 @@ namespace ZNote.NativeHost
                     headers.Append((char)b);
                     int n = headers.Length;
                     if (n < 4 || b != '\n' || headers[n - 2] != '\r' || headers[n - 3] != '\n' || headers[n - 4] != '\r') continue;
-                    string result = Callback(headers.ToString(), authority, state);
+                    string result = Callback(headers.ToString(), authority, state, fileOnly);
                     string reply = result == null ? "400 Bad Request" : "200 OK";
                     string message = result == null ? "Invalid sign-in request." :
                         "Return to Z Note to check Google sign-in. You can close this tab.";
@@ -332,7 +376,14 @@ namespace ZNote.NativeHost
             }
         }
 
-        private static string Authorize(Client client, CancellationToken cancel)
+        private string AuthorizationUrl(Client client, string redirect, string state, string verifier)
+        {
+            return AuthorizeUrl + "?" + Form("response_type", "code", "client_id", client.Id, "redirect_uri", redirect,
+                "scope", fileOnly ? FileScope : Scope, "state", state, "access_type", "offline", "prompt", "consent select_account",
+                "code_challenge", Challenge(verifier), "code_challenge_method", "S256");
+        }
+
+        private string Authorize(Client client, CancellationToken cancel)
         {
             string state = RandomValue(), verifier = RandomValue();
             TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
@@ -342,9 +393,7 @@ namespace ZNote.NativeHost
                 listener.Start(4);
                 string authority = "127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port.ToString(CultureInfo.InvariantCulture);
                 string redirect = "http://" + authority + "/";
-                string url = AuthorizeUrl + "?" + Form("response_type", "code", "client_id", client.Id, "redirect_uri", redirect,
-                    "scope", Scope, "state", state, "access_type", "offline", "prompt", "consent select_account",
-                    "code_challenge", Challenge(verifier), "code_challenge_method", "S256");
+                string url = AuthorizationUrl(client, redirect, state, verifier);
                 cancel.ThrowIfCancellationRequested();
                 using (Process browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { }
                 Stopwatch elapsed = Stopwatch.StartNew();
@@ -355,7 +404,7 @@ namespace ZNote.NativeHost
                     string code;
                     using (TcpClient incoming = listener.AcceptTcpClient())
                     {
-                        try { code = Receive(incoming, authority, state, cancel); }
+                        try { code = Receive(incoming, authority, state, cancel, fileOnly); }
                         catch (IOException) { continue; }
                         catch (SocketException) { continue; }
                     }
@@ -372,37 +421,57 @@ namespace ZNote.NativeHost
         {
             internal string Access, Refresh;
             internal DateTime Expires;
+            internal bool FileOnly;
         }
 
-        private static Tokens ParseTokens(Dictionary<string, object> data, string prior)
+        private static Tokens ParseTokens(Dictionary<string, object> data, string prior, bool fileOnly)
         {
             string accessToken = Text(data, "access_token"), refreshToken = Text(data, "refresh_token");
             object seconds;
             if (!Printable(accessToken) || !String.Equals(Text(data, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase) ||
                 !data.TryGetValue("expires_in", out seconds) || !(seconds is int) || (int)seconds <= 0) throw Login();
-            if (data.ContainsKey("scope"))
+            // Per OAuth, omission means the requested scope is unchanged. Check
+            // an explicit grant on every exchange, including token refresh.
+            if (data.ContainsKey("scope") && !AcceptsScope(Text(data, "scope"), fileOnly))
             {
-                string scope = Text(data, "scope");
-                if (String.IsNullOrEmpty(scope)) throw Login();
-                HashSet<string> granted = new HashSet<string>(scope.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
-                if (!granted.Contains(Scope) || !granted.IsSubsetOf(new string[] { Scope, Scope + ".file" })) throw Login();
+                if (fileOnly)
+                    throw new DriveError("NotAllowedError", "Google returned different permissions. Z Note needs only file access for this notebook.");
+                throw Login();
             }
             if (!data.ContainsKey("refresh_token")) refreshToken = prior;
             if (!Printable(refreshToken)) throw Login();
-            return new Tokens { Access = accessToken, Refresh = refreshToken, Expires = DateTime.UtcNow.AddSeconds(Math.Min(86400, (int)seconds)) };
+            return new Tokens { Access = accessToken, Refresh = refreshToken, FileOnly = fileOnly,
+                Expires = DateTime.UtcNow.AddSeconds(Math.Min(86400, (int)seconds)) };
         }
 
         // A null result exclusively denotes a revoked or expired refresh token.
-        private static Tokens ReadTokenReply(int status, Stream input, string prior)
+        private static Tokens ReadTokenReply(int status, Stream input, string prior, bool fileOnly, bool publicClient)
         {
             if (status != 200 && status != 400 && status != 401) throw new IOException();
             var data = Json().DeserializeObject(Encoding.UTF8.GetString(ReadBounded(input))) as Dictionary<string, object>;
-            if (status == 200) return ParseTokens(data, prior);
-            if (prior != null && Text(data, "error") == "invalid_grant") return null;
+            if (status == 200) return ParseTokens(data, prior, fileOnly);
+            string error = Text(data, "error");
+            if (prior != null && error == "invalid_grant") return null;
+            if (publicClient)
+            {
+                string description = Text(data, "error_description") ?? "";
+                if (description.IndexOf("client_secret", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    description.IndexOf("client secret", StringComparison.OrdinalIgnoreCase) >= 0)
+                    throw new DriveError("NotSupportedError", "Google requires a client secret for this Windows sign-in. Contact the Z Note publisher for an updated build. Your local notes are safe.");
+                if (error == "invalid_client" || error == "unauthorized_client")
+                    throw new DriveError("NotSupportedError", "Google rejected this Windows app's sign-in configuration. Contact the Z Note publisher for an updated build.");
+            }
             throw Login();
         }
 
-        private static Tokens Exchange(Client client, string grant, string prior, CancellationToken cancel)
+        private static string TokenForm(Client client, string grant)
+        {
+            string fields = Form("client_id", client.Id);
+            if (!String.IsNullOrEmpty(client.Secret)) fields += "&" + Form("client_secret", client.Secret);
+            return fields + "&" + grant;
+        }
+
+        private Tokens Exchange(Client client, string grant, string prior, CancellationToken cancel)
         {
             if (cancel.IsCancellationRequested) throw Cancelled();
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -412,7 +481,7 @@ namespace ZNote.NativeHost
             request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             request.Timeout = request.ReadWriteTimeout = 30000;
             request.ContentType = "application/x-www-form-urlencoded";
-            byte[] body = Encoding.ASCII.GetBytes(Form("client_id", client.Id, "client_secret", client.Secret) + "&" + grant);
+            byte[] body = Encoding.ASCII.GetBytes(TokenForm(client, grant));
             request.ContentLength = body.Length;
             try
             {
@@ -430,7 +499,7 @@ namespace ZNote.NativeHost
                     }
                     using (response)
                     using (Stream input = response.GetResponseStream())
-                        return ReadTokenReply((int)response.StatusCode, input, prior);
+                        return ReadTokenReply((int)response.StatusCode, input, prior, fileOnly, String.IsNullOrEmpty(client.Secret));
                 }
             }
             catch (DriveError) { throw; }
@@ -444,9 +513,10 @@ namespace ZNote.NativeHost
 
         private void Install(Client client, Account before, Tokens tokens)
         {
+            if (tokens != null && tokens.FileOnly != fileOnly) throw Changed();
             Mutate(delegate {
                 Account saved = Current();
-                Client current = Read<Client>(configPath);
+                Client current = CurrentClient();
                 if (current == null || current.Id != client.Id || current.Secret != client.Secret ||
                     saved.Revision != before.Revision) throw Changed();
                 // Retain the exact selected folder through reauthorization. Only
@@ -474,8 +544,8 @@ namespace ZNote.NativeHost
             lock (gate)
             {
                 if (disposed || signIn != null) throw Changed();
-                client = Read<Client>(configPath);
-                if (client == null) throw new DriveError("NotSupportedError", "Set up a Google Desktop client for Z Note on this PC first.");
+                client = CurrentClient();
+                if (client == null) throw new DriveError("NotSupportedError", "This Windows build does not include Google sign-in. Install a Z Note build with Google Drive support.");
                 saved = Current();
                 if (Authorized(saved, client)) throw Changed();
                 signIn = operation = new CancellationTokenSource();
@@ -512,7 +582,7 @@ namespace ZNote.NativeHost
                 lock (gate)
                 {
                     if (disposed || signIn != null) throw Changed();
-                    client = Read<Client>(configPath);
+                    client = CurrentClient();
                     saved = Current();
                     if (!Authorized(saved, client)) throw Login();
                     if (access != null && accessRevision == saved.Revision && expires > DateTime.UtcNow.AddSeconds(90)) return access;

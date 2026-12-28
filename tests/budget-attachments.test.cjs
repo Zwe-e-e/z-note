@@ -65,14 +65,22 @@ async function harness(options = {}) {
     document: { addEventListener() {}, querySelectorAll: selector => selector === '#app, .modal' ? [uiState.app] : [], getElementById: () => null },
     URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} },
     localStorage: { setItem() {} }, addEventListener(type, callback, capture) { if (capture) uiState.listeners.set(type, callback); }, removeEventListener(type) { uiState.listeners.delete(type); }, setInterval() {},
-    location: { reload() { uiState.reloads++; } },
+    sessionStorage: { setItem(key, value) { if (key === 'zn.restoredOnce') uiState.restored = value; } },
+    location: { reload() { uiState.reloads++; uiState.restoredAtReload = uiState.restored; } },
     setTimeout(fn) { timers.set(++timer, fn); return timer; }, clearTimeout(id) { timers.delete(id); },
     showDirectoryPicker() { throw new Error('No real folder access allowed'); }
   };
   context.window = context;
   const modules = options.realBudget ? ['store', 'home', 'settings', 'sync'] : ['store', 'settings', 'sync'];
+  if (options.starter) modules.push('templates');
   for (const name of modules) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../app/js/' + name + '.js'), 'utf8'), context);
   await ZN.store.init();
+  if (options.starter) {
+    ZN.util.addDays = (date, offset) => new Date(date.getTime() + offset * 86400000);
+    ZN.util.ymd = date => date.toISOString().slice(0, 10);
+    ZN.templates.seed();
+    await ZN.store.flush();
+  }
   return { ZN, S: ZN.store, data, commits, uiState };
 }
 
@@ -341,14 +349,108 @@ test('failed atomic backup commit preserves current pages, files and source fold
   assert.deepEqual(target.data.meta.get('syncLocation'), { handle: 'existing-folder', direct: true });
 });
 
-async function openRestore(h, backup) {
-  h.ZN.settings.open('data');
-  const restoreButton = h.uiState.nodes.find(n => n.children.includes('Restore from a file…'));
-  restoreButton.onclick();
+async function restoreDialog(h, backup) {
+  h.ZN.settings.pickBackupFile();
   const input = h.uiState.nodes.find(n => n.selector === 'input' && n.type === 'file');
-  input.files = [{ text: async () => JSON.stringify(backup) }];
+  input.files = [{ name: 'Example backup.json', text: async () => JSON.stringify(backup) }];
   await input.listeners.change();
-  h.uiState.modals.find(m => m.title === 'Restore this backup?').buttons.find(b => b.label === 'Replace my notebook').onClick();
+  return h.uiState.modals.find(m => m.title === 'Restore this backup?');
+}
+
+async function openRestore(h, backup, beforeConfirm = () => {}) {
+  const dialog = await restoreDialog(h, backup);
+  beforeConfirm();
+  dialog.buttons.find(b => b.label === 'Replace my notebook').onClick();
+}
+
+for (const starter of [false, true]) {
+  test('desktop restores in one confirmation with ' + (starter ? 'untouched starter pages after reset' : 'an empty store'), async () => {
+    const source = await harness(), receipt = await seedBudget(source);
+    const h = await harness({ pages: [], starter });
+    if (starter) h.S.settings.tomb['i:' + receipt.id] = 2000000000000;
+    const dialog = await restoreDialog(h, await source.ZN.settings.exportAll());
+    assert.deepEqual(Array.from(dialog.buttons, b => b.label), ['Cancel', 'Restore']);
+    assert.ok(h.uiState.nodes.some(n => n.children.includes('Example backup.json')));
+    assert.equal(h.uiState.nodes.some(n => n.type === 'checkbox'), false);
+    assert.equal(h.commits.length, 0);
+    dialog.buttons[1].onClick();
+    await settle();
+    assert.equal(h.uiState.restoredAtReload, '1');
+    assert.equal(h.commits.at(-1).disconnectSync, true);
+    assert.equal(h.commits.at(-1).replace, true);
+    assert.equal(h.data.pages.size, source.data.pages.size);
+    assert.equal(await h.data.blobs.get(receipt.id).blob.text(), await receipt.blob.text());
+    if (starter) assert.equal(h.data.blobs.get(receipt.id).mod, 2000000000001);
+  });
+}
+
+for (const choice of ['Add to my notebook', 'Replace my notebook']) {
+  test('desktop with existing notes offers both choices and disconnects sync on ' + choice, async () => {
+    const h = await harness();
+    const extra = h.S.create({ type: 'notebook', title: 'Only on this PC' });
+    h.ZN.sync.dir = { name: 'Original folder' };
+    const dialog = await restoreDialog(h, await (await harness()).ZN.settings.exportAll());
+    assert.deepEqual(Array.from(dialog.buttons, b => b.label), ['Cancel', 'Replace my notebook', 'Add to my notebook']);
+    assert.equal(h.uiState.nodes.some(n => n.type === 'checkbox'), false);
+    assert.ok(h.uiState.nodes.some(n => n.children.some(c => typeof c === 'string' && c.includes('disconnects sync'))));
+    dialog.buttons.find(b => b.label === choice).onClick();
+    await settle();
+    assert.equal(h.uiState.restoredAtReload, '1');
+    assert.equal(h.commits.at(-1).disconnectSync, true);
+    assert.equal(h.data.pages.has(extra.id), choice === 'Add to my notebook');
+  });
+}
+
+test('desktop requires a restore choice when starter pages changed or local pictures cannot be ruled out', async () => {
+  const backup = await (await harness()).ZN.settings.exportAll();
+  for (const change of [
+    h => { h.S.get(h.S.settings.ideasId).mod = h.S.settings.seedAt + 1; },
+    h => { h.S.pages.set(original.id, clone(original)); },
+    h => h.S.addImage(png()),
+    h => { h.ZN.db.all = async () => { throw new Error('Cannot read storage'); }; }
+  ]) {
+    const h = await harness({ pages: [], starter: true });
+    await change(h);
+    const dialog = await restoreDialog(h, backup);
+    assert.ok(dialog.buttons.some(b => b.label === 'Add to my notebook'));
+    assert.equal(h.commits.length, 0);
+  }
+});
+
+test('desktop rechecks the starter state after waiting for sync to pause', async () => {
+  const h = await harness({ pages: [], starter: true });
+  const dialog = await restoreDialog(h, await (await harness()).ZN.settings.exportAll());
+  h.ZN.sync.pause = async () => { await h.S.addImage(png()); };
+  dialog.buttons.find(b => b.label === 'Restore').onClick();
+  await settle();
+  assert.equal(h.commits.length, 0);
+  assert.equal(h.data.blobs.size, 1);
+  assert.equal(h.uiState.restored, undefined);
+  assert.match(h.uiState.toasts.at(-1), /local notes changed/);
+});
+
+for (const stayConnected of [false, true]) {
+  test('connected mobile restore defaults to local recovery and respects opting back into sync: ' + stayConnected, async () => {
+    const source = await harness(); const rec = await seedBudget(source);
+    const backup = await source.ZN.settings.exportAll();
+    const h = await harness();
+    h.ZN.mobile = { platform: 'ios' };
+    h.ZN.sync = { dir: { name: 'Synced notebook' }, pane() {}, async pause() {}, resume() {} };
+    h.S.settings.tomb['i:' + rec.id] = 2000000000000;
+    await openRestore(h, backup, () => {
+      const option = h.uiState.nodes.find(n => n.selector === 'label.modal-text' &&
+        n.children.some(c => typeof c === 'string' && c.includes('disconnect sync')));
+      const check = option.children.find(c => c.type === 'checkbox');
+      assert.equal(check.checked, true);
+      if (stayConnected) check.checked = false;
+    });
+    await settle();
+    assert.equal(h.uiState.reloads, 1);
+    assert.equal(h.uiState.restored, undefined);
+    assert.equal(h.commits.at(-1).disconnectSync, !stayConnected);
+    assert.equal(h.data.blobs.get(rec.id).mod, 2000000000001);
+    assert.equal(await h.data.blobs.get(rec.id).blob.text(), await rec.blob.text());
+  });
 }
 
 test('restore keeps stale in-memory pages inert and folder sync paused until immediate reload', async () => {
@@ -372,6 +474,7 @@ test('a restore failure unfreezes editing and resumes folder sync without replac
   h.ZN.sync = { pane() {}, async pause() { paused++; }, resume() { resumed++; } };
   await openRestore(h, backup); await settle();
   assert.equal(paused, 1); assert.equal(resumed, 1); assert.equal(h.uiState.app.inert, false);
+  assert.equal(h.uiState.restored, undefined);
   assert.equal(h.uiState.listeners.size, 0); assert.equal(h.uiState.reloads, 0);
   assert.equal(h.data.pages.has('budget1'), false); assert.equal(h.data.pages.get('note1').title, 'Keep my note');
   assert.match(h.uiState.toasts.at(-1), /Restore failed: Storage full/);

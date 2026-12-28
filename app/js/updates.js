@@ -182,7 +182,7 @@
             'Update stopped before changing the app: ') + (e.message || 'Please try again later.');
           actions.append(
             h('p.set-note', 'You can return to your notes. Close and reopen Z Note before trying another update.'),
-            h('p.set-note', 'The notebook folder connection belongs to this PC. If sync is paused, open Source folder → Open existing notebook and select this PC’s copy of the same OneDrive notebook. Its full path may be different on each PC.'));
+            h('p.set-note', 'The notebook folder connection belongs to this PC. If sync is paused, open Source folder → Open from existing folder and select this PC’s copy of the same OneDrive notebook. Its full path may be different on each PC.'));
         } else if (e && e.alreadyCurrent) {
           status.textContent = 'The app files are already up to date. Reload to open the installed version; your notes and folder settings are kept.';
           actions.append(h('button.btn.primary', { type: 'button', onclick: saveAndReload }, 'Reload installed version'));
@@ -260,6 +260,12 @@
       status.textContent = 'Checking GitHub for the latest release…';
       try {
         const found = await checkLatest();
+        if (/^\d+\.\d+\.\d+-preview\.\d+$/.test(ZN.version)) {
+          status.textContent = 'This is a preview build. The latest stable release is v' + found.version +
+            '. Automatic updates are off for previews. Save a backup before switching versions.';
+          details.append(link('View release notes', found.releaseURL));
+          return;
+        }
         const order = compareVersions(found.version, ZN.version);
         release = found;
         if (order > 0) {

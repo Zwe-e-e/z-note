@@ -13,6 +13,7 @@ class Element {
     this.classes = selector.split('.').slice(1);
     this.children = children.flat(Infinity).filter(x => x != null && x !== false);
     Object.assign(this, props || {});
+    this.classList = { add() {}, remove() {} };
     this.attributes = {};
     this.inert = false;
     this.isConnected = true;
@@ -55,7 +56,7 @@ function harness(options = {}) {
   const sync = {
     supported: options.supported !== false,
     dir: options.linked ? { name: 'Existing folder' } : null,
-    state: 'none', calls: 0, existingCalls: 0, unlinks: 0,
+    statusText: () => 'ready', state: 'none', calls: 0, existingCalls: 0, unlinks: 0,
     async link() { this.calls++; if (this.onLink) return this.onLink(); this.dir = { name: 'Selected folder' }; this.state = 'ready'; return true; },
     async openExisting() { this.existingCalls++; this.direct = true; this.dir = { name: 'Z Note notebook' }; this.state = 'ready'; return true; },
     async unlink() { this.unlinks++; this.dir = null; this.state = 'none'; }
@@ -69,163 +70,148 @@ function harness(options = {}) {
     }
   };
   const ZN = {
-    store: { memoryOnly: !!options.memoryOnly }, db, sync,
+    store: { memoryOnly: !!options.memoryOnly, live: () => [], on: () => () => {}, emit() {} }, db, sync,
+    settings: { download: async () => messages.push('download'), pickBackupFile: () => messages.push('restore') },
+    desktopDrive: options.drive,
     util: { h }, icon: () => h('svg'),
     ui: {
       toast: msg => messages.push(msg),
       modal(o) {
         opened++;
         const el = h('div.modal', {}, h('h2.modal-title', o.title), o.body);
-        current = { el, close: () => { current = null; o.onClose(); } };
+        current = { el, close: async () => { current = null; await o.onClose?.(); } };
         return current;
       }
     }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../app/js/setup.js'), 'utf8'), {
-    window: { ZN }, document, console: { warn() {} }
-  });
+  const session = new Map(options.restored ? [['zn.restoredOnce', '1']] : []);
+  const env = { window: { ZN }, sessionStorage: { getItem: key => session.get(key), removeItem: key => session.delete(key) }, document, console };
+  for (const name of ['source-folder', 'setup']) vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '../app/js/' + name + '.js'), 'utf8'), env);
   return {
-    setup: ZN.setup, sync, db, app, writes, messages, reads, meta, events,
+    setup: ZN.setup, session, sync, db, app, writes, messages, reads, meta, events,
     get modal() { return current; }, get opened() { return opened; },
     button(label) { return current.el.querySelectorAll('button').find(b => b.textContent === label); },
-    get status() { return current.el.querySelector('.setup-status').textContent; }
+    get status() { return current.el.querySelector('.notebook-status').textContent; }
   };
 }
 
-test('first visit opens setup once without requesting a folder automatically', async () => {
+const labels = ['Download backup', 'Restore from backup', 'Open from existing folder', 'Save to local folder', 'Save on Google Drive'];
+test('first visit has exactly five actions, no network or picker until the user acts', async () => {
   const h = harness();
-  await h.setup.init();
-  await h.setup.init();
+  await h.setup.init(); await h.setup.init();
   assert.equal(h.opened, 1);
+  assert.deepEqual(Array.from(h.modal.el.querySelectorAll('button'), el => el.textContent), labels);
+  assert.equal(h.sync.existingCalls, 0);
   assert.equal(h.sync.calls, 0);
-  assert.ok(h.button('Choose source folder'));
-  assert.ok(h.button('Use browser storage'));
-  assert.equal(h.app.inert, true);
+  assert.equal(h.writes.length, 0);
+  await h.button(labels[0]).onclick();
+  await h.button(labels[1]).onclick();
+  assert.deepEqual(h.messages, ['download', 'restore']);
+  assert.equal(h.sync.unlinks, 0);
 });
 
 test('existing linked folders and completed setup skip the first-run dialog', async () => {
   for (const options of [{ linked: true }, { saved: { version: 1, mode: 'browser' } }]) {
-    const h = harness(options);
-    await h.setup.init();
-    assert.equal(h.opened, 0);
-    assert.equal(h.sync.calls, 0);
+    const h = harness(options); await h.setup.init(); assert.equal(h.opened, 0);
   }
 });
 
-test('other-PC setup opens an existing notebook without using the create action', async () => {
-  const h = harness();
+test('successful restore reopens the five actions once even with prior setup', async () => {
+  const h = harness({ restored: true, saved: { version: 1 } });
   await h.setup.init();
-  await h.button('Open existing notebook…').onclick();
-  assert.equal(h.sync.existingCalls, 1);
-  assert.equal(h.sync.calls, 0);
-  assert.equal(h.modal, null);
-  assert.equal(h.meta.get('setup').mode, 'folder');
-  assert.equal(h.app.inert, false);
-});
-
-test('cancelling the folder picker leaves setup open without marking complete', async () => {
-  const h = harness();
-  h.sync.onLink = async () => { throw Object.assign(new Error('Cancelled'), { name: 'AbortError' }); };
-  await h.setup.init();
-  await h.button('Choose source folder').onclick();
-  assert.ok(h.modal);
-  assert.match(h.status, /No folder selected/);
-  assert.equal(h.writes.length, 0);
-  assert.equal(h.button('Choose source folder').disabled, false);
-});
-
-test('denied folder access reports an error and allows retry', async () => {
-  const h = harness();
-  h.sync.onLink = async () => { throw new Error('Access denied'); };
-  await h.setup.init();
-  await h.button('Choose source folder').onclick();
-  assert.match(h.status, /Access denied/);
-  assert.ok(h.modal);
-  assert.equal(h.writes.length, 0);
-  h.sync.onLink = null;
-  await h.button('Choose source folder').onclick();
-  assert.equal(h.modal, null);
-  assert.equal(h.meta.get('setup').mode, 'folder');
-  assert.equal(h.app.inert, false);
-  assert.equal(h.events.size, 0);
-});
-
-test('failed first sync stays open and browser-only selection removes its pending connection', async () => {
-  const h = harness();
-  h.sync.onLink = async () => { h.sync.dir = { name: 'Unwritable folder' }; h.sync.state = 'error'; return false; };
-  await h.setup.init();
-  await h.button('Choose source folder').onclick();
-  assert.ok(h.modal);
-  assert.match(h.status, /first save did not finish/);
-  assert.equal(h.writes.length, 0);
-  await h.button('Use browser storage').onclick();
-  assert.equal(h.sync.unlinks, 1);
-  assert.equal(h.sync.dir, null);
-  assert.equal(h.meta.get('setup').mode, 'browser');
-  assert.equal(h.modal, null);
-});
-
-test('a folder succeeds only after connection finishes and blocks duplicate clicks', async () => {
-  const h = harness();
-  let resolve;
-  h.sync.onLink = () => new Promise(r => { resolve = r; });
-  await h.setup.init();
-  const button = h.button('Choose source folder');
-  const pending = button.onclick();
-  await button.onclick();
-  assert.equal(h.sync.calls, 1);
-  assert.equal(h.writes.length, 0);
-  assert.equal(button.disabled, true);
-  assert.ok(h.modal);
-  h.sync.dir = { name: 'Notebook home' };
-  resolve(true);
-  await pending;
-  assert.equal(h.modal, null);
-  assert.equal(h.meta.get('setup').mode, 'folder');
-});
-
-test('browser-only completion persists separately and suppresses future setup', async () => {
-  const h = harness();
-  await h.setup.init();
-  await h.button('Use browser storage').onclick();
-  assert.equal(h.writes[0].store, 'meta');
-  assert.equal(h.writes[0].key, 'setup');
-  assert.equal(h.modal, null);
-  await h.setup.init();
+  assert.match(h.status, /Backup restored/);
+  assert.equal(h.session.size, 0);
+  assert.ok(h.button('Save on Google Drive'));
+  await h.modal.close(); await h.setup.init();
   assert.equal(h.opened, 1);
 });
 
-test('failed browser-only preference write stays open and is not falsely completed', async () => {
+test('open existing goes straight to folder selection and leaves Drive save in reach', async () => {
   const h = harness();
-  h.db.failWrite = true;
   await h.setup.init();
-  await h.button('Use browser storage').onclick();
-  assert.ok(h.modal);
-  assert.match(h.status, /Could not save this choice/);
-  h.db.failWrite = false;
-  await h.button('Use browser storage').onclick();
-  assert.equal(h.modal, null);
-  assert.equal(h.meta.get('setup').mode, 'browser');
-});
-
-test('unsupported browsers have an honest browser-storage path', async () => {
-  const h = harness({ supported: false });
-  await h.setup.init();
-  assert.equal(h.button('Choose source folder'), undefined);
-  assert.match(h.modal.el.textContent, /cannot save directly to a folder/);
-  await h.button('Use browser storage').onclick();
-  assert.equal(h.modal, null);
+  const reading = h.button(labels[2]).onclick();
+  assert.equal(h.sync.existingCalls, 1);
   assert.equal(h.sync.calls, 0);
+  await reading;
+  assert.match(h.status, /Notebook opened/);
+  assert.ok(h.button(labels[4]));
+  await h.modal.close();
+  assert.equal(h.meta.get('setup').mode, 'folder');
 });
 
-test('blocked browser storage offers only a temporary session and writes no preference', async () => {
-  const h = harness({ memoryOnly: true });
-  await h.setup.init();
-  assert.equal(h.button('Choose source folder'), undefined);
-  assert.match(h.modal.el.textContent, /notes will not be kept/);
-  await h.button('Continue for this session').onclick();
-  assert.equal(h.modal, null);
-  assert.equal(h.reads.length, 0);
+test('cancelling the folder picker preserves storage and allows retry', async () => {
+  const h = harness(); await h.setup.init();
+  h.sync.openExisting = async () => { throw Object.assign(new Error('Cancel'), { name: 'AbortError' }); };
+  await h.button(labels[2]).onclick();
+  assert.equal(h.status, '');
   assert.equal(h.writes.length, 0);
-  assert.match(h.messages[0], /Temporary session only/);
+  assert.equal(h.button(labels[2]).disabled, false);
+  assert.equal(h.sync.dir, null);
+});
+
+test('closing uses this browser without altering notes or opening a picker', async () => {
+  const h = harness(); await h.setup.init(); await h.modal.close(); await h.setup.init();
+  assert.equal(h.opened, 1);
+  assert.equal(h.meta.get('setup').mode, 'browser');
+  assert.equal(h.sync.unlinks, 0);
+});
+
+test('local save can be cancelled or retried and reports success after the new folder is ready', async () => {
+  const h = harness();
+  await h.setup.init();
+  const save = h.button(labels[3]);
+  h.sync.saveLocal = async () => false;
+  await save.onclick(); assert.equal(h.status, '');
+  h.sync.saveLocal = async () => { throw Object.assign(new Error('Cancel'), { name: 'AbortError' }); };
+  await save.onclick(); assert.equal(h.status, '');
+  h.sync.saveLocal = async () => { throw new Error('Cannot write here'); };
+  await save.onclick(); assert.equal(h.status, 'Cannot write here');
+  assert.equal(save.disabled, false);
+  h.sync.saveLocal = async () => true;
+  await save.onclick(); assert.match(h.status, /Saved to your local folder/);
+  assert.equal(h.sync.existingCalls, 0);
+});
+
+test('Drive Save disables concurrent actions and only announces success after completion', async () => {
+  let finish, calls = 0;
+  const h = harness({ drive: { async save(progress) {
+    calls++; progress('Signing in…'); return new Promise(resolve => { finish = resolve; });
+  } } });
+  await h.setup.init();
+  const save = h.button(labels[4]);
+  const pending = save.onclick();
+  assert.equal(h.status, 'Signing in…');
+  assert.equal(h.modal.el.querySelectorAll('button').every(b => b.disabled), true);
+  await save.onclick(); await h.button(labels[2]).onclick();
+  assert.equal(calls, 1); assert.equal(h.sync.existingCalls, 0);
+  finish(true); await pending;
+  assert.match(h.status, /Saved on Google Drive.*iPhone/);
+  assert.equal(save.disabled, false);
+});
+
+test('a failed save displays its error, keeps the connection and can be retried', async () => {
+  const h = harness({ drive: { async save() { throw new Error('Offline'); } } });
+  await h.setup.init(); await h.button(labels[2]).onclick();
+  const folder = h.sync.dir;
+  await h.button(labels[4]).onclick();
+  assert.equal(h.status, 'Offline');
+  assert.equal(h.sync.dir, folder);
+  assert.equal(h.button(labels[4]).disabled, false);
+});
+
+test('unsupported browsers explain local folder and launcher requirements on demand', async () => {
+  const h = harness({ supported: false }); await h.setup.init();
+  await h.button(labels[2]).onclick(); assert.match(h.status, /Chrome or Edge/);
+  await h.button(labels[4]).onclick(); assert.match(h.status, /Z Note.exe/);
+  assert.equal(h.sync.calls, 0);
+  assert.equal(h.sync.existingCalls, 0);
+});
+
+test('blocked storage offers backup and never writes a setup preference or restores', async () => {
+  const h = harness({ memoryOnly: true }); await h.setup.init();
+  assert.match(h.status, /Temporary session/);
+  await h.button(labels[1]).onclick(); assert.match(h.status, /storage enabled/);
+  await h.button(labels[0]).onclick(); assert.deepEqual(h.messages, ['download']);
+  await h.modal.close(); assert.equal(h.writes.length, 0);
 });

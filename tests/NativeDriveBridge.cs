@@ -9,9 +9,11 @@ namespace ZNote.NativeHost
     internal sealed class DriveAccount : IDisposable
     {
         internal DriveAccount(string page) { }
+        internal readonly bool FileOnly;
+        internal DriveAccount(string page, bool fileOnly) { FileOnly = fileOnly; }
         internal bool Configured { get { return true; } }
         internal bool Connected { get; private set; }
-        internal string FolderId { get { return Connected ? "sample" : ""; } }
+        internal string FolderId { get { return Connected && !FileOnly ? "sample" : ""; } }
         internal void SignIn() { Connected = true; }
         internal void SignOut() { Connected = false; }
         internal void CancelSignIn() {}
@@ -21,9 +23,28 @@ namespace ZNote.NativeHost
         public void Dispose() { }
     }
 
+    internal sealed class DriveNotebook : IDisposable
+    {
+        internal DriveNotebook(DriveAccount account)
+        {
+            if (!account.FileOnly) throw new Exception("File operation used broad permission");
+        }
+        internal Json Handle(string method, Json args)
+        {
+            if (method == "google.list") return new Json { { "files", new string[] { "single" } } };
+            if (method == "google.writeChunk")
+                return new Json { { "bytes", Convert.FromBase64String((string)args["base64"]).Length } };
+            throw new DriveError("DataError", "Unknown limited method");
+        }
+        public void Dispose() { }
+    }
+
     internal sealed class DriveFolder : IDisposable
     {
-        internal DriveFolder(DriveAccount account) { }
+        internal DriveFolder(DriveAccount account)
+        {
+            if (account.FileOnly) throw new Exception("Folder operation used limited permission");
+        }
         internal Json Handle(string method, Json args)
         {
             if (method == "google.folder.writeChunk")

@@ -15,6 +15,7 @@ namespace ZNote.NativeHost
     internal sealed class DriveAccount : IDisposable
     {
         internal DriveAccount(string path) { }
+        internal DriveAccount(string path, bool fileOnly) { }
         internal string FolderId { get; private set; }
         internal Strings Directories { get; private set; }
         internal void Select(string id, Strings dirs)

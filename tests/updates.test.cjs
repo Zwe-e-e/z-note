@@ -245,6 +245,16 @@ test('creating the settings pane is idle and the sidebar open requests an explic
   assert.deepEqual(t.forbidden, []);
 });
 
+test('standalone previews can check stable releases without offering an automatic replacement', async () => {
+  const t = harness({ version: '2.10.0-preview.1', fetch: async () => response(release('2.9.0')) });
+  const root = t.updates.pane();
+  await button(root, 'Check for updates').onclick();
+  assert.match(status(root), /preview build.*v2\.9\.0.*Automatic updates are off/);
+  assert.equal(button(root, 'Install update automatically').disabled, true);
+  assert.equal(downloadLinks(root).length, 0);
+  assert.equal(t.backupCalls.length, 0);
+});
+
 test('the pane can immediately perform the sidebar-requested check', async () => {
   const waiting = deferred();
   const t = harness({ fetch: () => waiting.promise });
@@ -657,7 +667,7 @@ test('a confirmed unchanged or rolled-back install can close the dialog and retu
     assert.match(status(modal), /Access to the update staging path is denied/);
     assert.doesNotMatch(status(modal), /result could not be confirmed|Installed v/);
     assert.match(modal.textContent, /C:\\Z Note\\Backups\\recovery.json/);
-    assert.match(modal.textContent, /Source folder → Open existing notebook/);
+    assert.match(modal.textContent, /Source folder → Open from existing folder/);
     assert.match(modal.textContent, /full path may be different on each PC/);
     assert.equal(t.app.inert, false);
     assert.equal(t.priorModal.inert, true);
