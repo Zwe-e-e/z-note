@@ -62,6 +62,8 @@ jobs:
         run: bash scripts/build-ios.sh simulator
 
       - name: Verify real WKWebView storage and backup restore across relaunch
+        env:
+          ZNOTE_IOS_STORE_SCREENSHOTS: '1'
         run: bash scripts/test-ios-simulator.sh
 
       - name: Compile unsigned Release build for iPhone
@@ -75,6 +77,7 @@ jobs:
           path: |
             ${{ runner.temp }}/znote-ios-build/build-*.log
             ${{ runner.temp }}/znote-ios-build/smoke/
+            ${{ runner.temp }}/znote-ios-build/screenshots/
           if-no-files-found: ignore
           retention-days: 7
 

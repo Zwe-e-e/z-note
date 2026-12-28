@@ -398,7 +398,7 @@
       const off = S.on(event, () => { if (stats.isConnected) recount(); else off(); });
     }
     return h('div.settings',
-      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this phone. Connect OneDrive to sync the same notebook with your PC. Save a backup file from time to time.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
+      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this device. Use Cloud sync to connect Google Drive or OneDrive. Keep a separate backup of your notes.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
       stats,
       ZN.sync ? ZN.sync.pane() : null,
       h('div.set-group', h('h3', 'Backup file'),
@@ -406,7 +406,7 @@
         h('div.set-actions',
           h('button.btn', { type: 'button', onclick: () => download().catch(e => ui.toast('Backup failed: ' + (e.message || e), { error: true })) }, ZN.icon('download', 15), 'Download a backup'),
           h('button.btn', { type: 'button', onclick: pickBackupFile }, ZN.icon('upload', 15), 'Restore from a file…'))),
-      h('div.set-group', h('h3', 'Start over'),
+      ZN.mobile && ZN.sync?.dir ? h('p.set-note', 'Disconnect in Cloud sync before starting a fresh notebook on this device.') : h('div.set-group', h('h3', 'Start over'),
         h('p.set-note', 'Erase every page, picture and receipt attachment on this device and begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — plus the example brainstorm board. Your style choices are kept.'),
         h('div.set-actions',
           h('button.btn.danger', { type: 'button', onclick: () => startFresh() }, ZN.icon('trash', 15), 'Start a fresh notebook…'))));
@@ -421,6 +421,10 @@
     const reseed = () => { S.settings.expanded = {}; ZN.templates.seed(); };      // the same starter notebooks as the very first run
     const erase = async () => {
       m.close();
+      if (ZN.mobile && (synced || ZN.sync?.dir)) {
+        ui.toast('Disconnect in Cloud sync before starting a fresh notebook.', { error: true });
+        return;
+      }
       try {
         if (synced) await ZN.sync.resetAll(reseed);          // empties the sync folder too, so every PC starts over
         else { await S.flush(); await S.wipeLocal(); reseed(); }
@@ -435,7 +439,7 @@
     m = ui.modal({
       title: 'Start a fresh notebook?', width: 520,
       body: [
-        h('p.modal-text', 'This erases everything in Z Note on this PC — ' + pages + (pages === 1 ? ' page' : ' pages') + ' and ' +
+        h('p.modal-text', 'This erases everything in Z Note on this device — ' + pages + (pages === 1 ? ' page' : ' pages') + ' and ' +
           pics + (pics === 1 ? ' picture or attachment' : ' pictures or attachments') + ', including what is in the trash. It cannot be undone.'),
         h('p.modal-text', 'You then begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — and the example brainstorm board, just like the first time you opened Z Note.'),
         synced ? h('p.modal-text', 'The sync folder ', h('b', synced), ' is emptied as well and then receives the fresh notebook, so ',

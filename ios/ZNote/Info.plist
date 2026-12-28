@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleDisplayName</key><string>Z Note Preview</string>
+    <key>CFBundleDisplayName</key><string>Z Note</string>
     <key>OneDriveClientID</key><string>1d1e8546-1f28-4767-87e1-3664975237a5</string>
     <key>GIDClientID</key><string>18042784019-pa0rqtm929oq9pb70uk0j7kdq2n8d8vn.apps.googleusercontent.com</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>

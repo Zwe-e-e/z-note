@@ -163,6 +163,7 @@
         h('button.row.nav-row', { type: 'button', 'data-act': 'style' }, h('span.row-icon', ZN.icon('palette', 17)), h('span.row-title', 'Style & data')),
         h('button.row.nav-row', { type: 'button', 'data-act': 'updates' }, h('span.row-icon', ZN.icon('download', 17)), h('span.row-title', 'Check for updates')),
         ZN.ai ? h('button.row.nav-row', { type: 'button', 'data-act': 'ai' }, h('span.row-icon', ZN.icon('link', 17)), h('span.row-title', 'AI connection')) : null,
+        ZN.mobile ? h('button.row.nav-row', { type: 'button', 'data-act': 'privacy' }, h('span.row-icon', { 'aria-hidden': 'true' }, 'ⓘ'), h('span.row-title', 'Privacy & support')) :
         h('button.row.nav-row', { type: 'button', 'data-act': 'donate' }, h('span.row-icon', { 'aria-hidden': 'true' }, '♡'), h('span.row-title', 'Donate')),
         ZN.version ? h('div.app-version', { 'aria-label': 'Z Note version ' + ZN.version }, 'Z Note v' + ZN.version) : null));
     scroll.scrollTop = top;
@@ -249,6 +250,7 @@
         if (a === 'style') { closeMobileSidebar(false); if (ZN.settings) ZN.settings.open(); return; }
         if (a === 'updates') { closeMobileSidebar(false); if (ZN.updates) ZN.updates.open(); return; }
         if (a === 'ai') { closeMobileSidebar(false); if (ZN.settings) ZN.settings.open('ai'); return; }
+        if (a === 'privacy' && ZN.mobile) { closeMobileSidebar(false); ZN.mobile.openPrivacy(); return; }
         if (a === 'donate') { closeMobileSidebar(false); ZN.support.open(); return; }
         if (a === 'collapse') { toggleSidebar(); return; }
       }

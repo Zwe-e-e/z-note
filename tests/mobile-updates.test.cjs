@@ -12,12 +12,12 @@ function node(tag, ...parts) {
   return { tag, attributes, children: parts };
 }
 function textOf(value) {
-  return typeof value === 'string' ? value : (value.children || []).map(textOf).join(' ');
+  return typeof value === 'string' ? value : (value?.children || []).map(textOf).join(' ');
 }
 function harness(platform, distribution) {
   const calls = [], classes = [], listeners = [], opened = [];
   const originalUpdates = { pane: () => 'desktop', open: () => 'desktop' };
-  const ZN = { util: { h: node }, version: '2.8.0-preview.3', sync: {}, store: {},
+  const ZN = { util: { h: node }, version: '2.8.0', sync: {}, store: {},
     updates: originalUpdates, settings: { open: page => opened.push(page) }, ai: { init() {} } };
   const bridge = { postMessage(raw) {
     const message = JSON.parse(raw); calls.push(message);
@@ -73,8 +73,24 @@ test('direct APK previews retain their existing update route without the Play bu
 test('iPhone updates keep TestFlight instructions even if given an Android distribution flag', () => {
   const env = harness('ios', 'google-play');
   assert.match(textOf(env.ZN.updates.pane()), /TestFlight or App Store/);
-  assert.doesNotMatch(textOf(env.ZN.updates.pane()), /Google Play|Install future APKs/);
+  assert.doesNotMatch(textOf(env.ZN.updates.pane()), /Google Play|Install future APKs|preview|Open Z Note releases/);
   assert.equal(env.ZN.android, undefined);
+});
+
+test('Apple and Play offer privacy and support without a cloud connection', async () => {
+  for (const platform of ['ios', 'android']) {
+    const env = harness(platform, 'google-play');
+    env.ZN.ui = { modal: options => options };
+    const modal = env.ZN.mobile.openPrivacy();
+    assert.match(textOf(modal.body[1]), /all your notebooks/);
+    const group = modal.body.find(item => item.tag === 'div.set-actions');
+    assert.deepEqual(group.children.map(textOf), ['Privacy policy', 'Support']);
+    for (const button of group.children) await button.attributes.onclick();
+    assert.deepEqual(env.calls.map(({ method, args }) => [method, args.url]), [
+      ['app.openExternal', 'https://zwe-e-e.github.io/z-note/privacy.html'],
+      ['app.openExternal', 'https://zwe-e-e.github.io/z-note/support.html']
+    ]);
+  }
 });
 
 test('desktop update controls remain untouched without a native mobile bridge', () => {

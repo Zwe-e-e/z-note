@@ -459,7 +459,7 @@ final class OneDriveClient: NSObject, ASWebAuthenticationPresentationContextProv
         if offset == 0 {
             let metadata = try await resolve(grant, path); try requireFile(metadata)
             let version = try etag(metadata), size = try integer(metadata, "size")
-            guard size >= 0, size <= Self.maxFile else { throw fail("QuotaExceededError", "This file exceeds the iPhone preview’s 100 MB limit.") }
+            guard size >= 0, size <= Self.maxFile else { throw fail("QuotaExceededError", "This file exceeds the 100 MB mobile file limit.") }
             if let expected = args["etag"] as? String, version != expected { throw conflict() }
             if reads[cacheKey]?.etag != version || reads[cacheKey]?.size != size {
                 discardRead(cacheKey); try reserveCache(size)

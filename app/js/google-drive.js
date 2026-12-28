@@ -7,7 +7,7 @@
     const h = ZN.util.h, api = (method, args) => request('google.' + method, args, method === 'writeCommit' ? 900000 : undefined);
     const invalid = () => new Error('This Google Drive notebook is incomplete or invalid. Check its file version in Drive.');
     const conflict = () => new Error('Another device changed this notebook. Sync again to read the latest copy.');
-    const tooBig = () => new Error('This Google Drive notebook exceeds the 100 MB preview limit. Your notes remain on this phone.');
+    const tooBig = () => new Error('This Google Drive notebook exceeds the 100 MB limit. Your notes remain on this phone.');
     const validID = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id);
     const validItem = item => item && validID(item.id) && !item.trashed && item.appProperties?.znote === 'notebook1' && typeof item.name === 'string';
     const dirNames = ['pages', 'images', 'deleted'];
@@ -162,7 +162,7 @@
     }
     function checkFolderSize(section, size) {
       if (!Number.isSafeInteger(size) || size < 0 || (!size && section !== 'deleted')) throw invalidFolder();
-      if (size > MAX_FILE) throw new DOMException('This file exceeds the mobile preview’s 100 MB limit.', 'QuotaExceededError');
+      if (size > MAX_FILE) throw new DOMException('This file exceeds the 100 MB mobile file limit.', 'QuotaExceededError');
     }
     function checkFolderEntry(section, entry) {
       if (!validID(entry?.id) || typeof entry.version !== 'string' || !/^[1-9]\d{0,19}$/.test(entry.version) ||

@@ -90,7 +90,7 @@
       const chunks = []; let offset = 0, info;
       do {
         info = await request('drive.read', Object.assign(pathArgs(this), { offset, length: CHUNK, etag: info && info.etag }));
-        if (info.size > MAX_FILE) throw new DOMException('This file exceeds the mobile preview’s 100 MB limit.', 'QuotaExceededError');
+        if (info.size > MAX_FILE) throw new DOMException('This file exceeds the 100 MB mobile file limit.', 'QuotaExceededError');
         const chunk = from64(info.base64 || ''); chunks.push(chunk);
         if (!info.eof && (!chunk.length || info.nextOffset !== offset + chunk.length)) throw new Error('The file could not be read completely.');
         offset += chunk.length;
@@ -104,7 +104,7 @@
         write: async value => {
           if (closed) throw new DOMException('This file writer is closed.', 'InvalidStateError');
           blob = value instanceof Blob ? value : new Blob([value]);
-          if (blob.size > MAX_FILE) throw new DOMException('This file exceeds the mobile preview’s 100 MB limit.', 'QuotaExceededError');
+          if (blob.size > MAX_FILE) throw new DOMException('This file exceeds the 100 MB mobile file limit.', 'QuotaExceededError');
         },
         close: async () => {
           if (closed || !blob) throw new DOMException('No file data is ready to save.', 'InvalidStateError');
@@ -142,7 +142,7 @@
       const status = h('p.set-note', { role: 'status' });
       const clientId = h('input.input', { type: 'text', placeholder: 'Application (client) ID', autocomplete: 'off', spellcheck: false, 'aria-label': 'Microsoft application client ID' });
       const configuration = h('div.set-group',
-        h('p.set-note', 'This preview needs Z Note’s Microsoft application ID once. Use the public Application (client) ID, never a client secret.'), clientId,
+        h('p.set-note', 'Enter Z Note’s Microsoft application ID once. Use the public Application (client) ID, never a client secret.'), clientId,
         h('p.set-note', 'The registration must allow personal and organization accounts and use this mobile redirect: ' + config.redirectURI));
       const schedule = delay => { clearTimeout(timer); if (!finished) timer = setTimeout(refresh, delay); };
       const resumed = () => { if (document.visibilityState !== 'hidden') refresh(); };
@@ -350,8 +350,7 @@
         platform === 'ios' ? h('div',
           h('p.set-note', 'Sync this iPhone with the folder your PC uses in My Drive → Z Note notebook. Requires separate Google permission.'),
           h('div.set-actions', h('button.btn.primary', { type: 'button', onclick: openGoogle('folder') }, 'Open PC folder in Google Drive'))) : null,
-        h('p.set-note', platform === 'ios' ? 'For phone-to-phone sync, use a single Z Note file with limited access.' :
-          'Sync between phones using one file created by Z Note in My Drive. A copied PC notebook folder needs a one-time backup import.'),
+        h('p.set-note', 'For a notebook saved with Save on Google Drive on Windows, choose Open from Google Drive and select the same file. Google sign-in is currently limited to approved accounts.'),
         h('div.set-actions',
           h(platform === 'ios' ? 'button.btn' : 'button.btn.primary', { type: 'button', onclick: openGoogle(true) }, 'Create in Google Drive'),
           h('button.btn', { type: 'button', onclick: openGoogle(false) }, 'Open from Google Drive')),
@@ -394,8 +393,8 @@
       const status = h('p.set-note', { role: 'status' });
       dialog = ZN.ui.modal({ title: 'Welcome to Z Note for ' + platformName, className: 'cloud-welcome', width: 540, body: [
         h('p.modal-text', 'Keep notes on this phone or sync across devices.'),
-        h('p.set-note', platform === 'ios' ? 'Open your PC notebook folder in Google Drive or OneDrive, or create a Google Drive file for phone-to-phone sync.' :
-          'Use Google Drive between phones, or OneDrive to connect a PC notebook. You can change this later in Cloud sync.'), status
+        h('p.set-note', 'Choose Open from Google Drive for a Z Note file saved on your PC or another phone. Google sign-in is currently limited to approved accounts. You can set up sync later.'),
+        privacyButton(), status
       ], buttons: [
         ...(google ? (platform === 'ios' ? ['folder', true, false] : [true, false]).map(create => ({ label: create === 'folder' ? 'Open PC folder in Google Drive' : create ? 'Create in Google Drive' : 'Open from Google Drive', primary: create === (platform === 'ios' ? 'folder' : true), onClick: () => {
           const progress = text => { status.textContent = text; };
@@ -432,8 +431,8 @@
     const playStore = platform === 'android' && ZN.android.distribution === 'google-play';
     const updatePane = () => h('div.settings',
       h('p.modal-text', 'Z Note for ' + platformName + ' ' + ZN.version),
-      h('p.set-note', playStore ? 'Install updates through Google Play using the same Google account. Keep Z Note installed to preserve your notes. For a test version, use the Google account invited to the test.' : platform === 'ios' ? 'This is an iPhone preview. Install updates through the same TestFlight or App Store app to keep your notes. Do not delete Z Note to update it. Keep a backup before moving between preview and public releases.' : 'This is an Android preview. Install future APKs over this app to keep your notes. Do not uninstall it to update. Preview builds and public releases may use different signing keys; keep a backup before moving between them.'),
-      h('button.btn', { type: 'button', onclick: () => request('app.openExternal', { url: playStore ? 'https://play.google.com/store/apps/details?id=io.github.zweeee.znote' : 'https://github.com/Zwe-e-e/z-note/releases' }) }, playStore ? 'Open Google Play' : 'Open Z Note releases'));
+      h('p.set-note', playStore ? 'Install updates through Google Play using the same Google account. Keep Z Note installed to preserve your notes. For a test version, use the Google account invited to the test.' : platform === 'ios' ? 'Install updates through TestFlight or App Store, depending on where you installed Z Note. Keep Z Note installed to preserve your notes.' : 'This is an Android preview. Install future APKs over this app to keep your notes. Do not uninstall it to update. Preview builds and public releases may use different signing keys; keep a backup before moving between them.'),
+      platform === 'ios' ? null : h('button.btn', { type: 'button', onclick: () => request('app.openExternal', { url: playStore ? 'https://play.google.com/store/apps/details?id=io.github.zweeee.znote' : 'https://github.com/Zwe-e-e/z-note/releases' }) }, playStore ? 'Open Google Play' : 'Open Z Note releases'));
     ZN.updates.pane = updatePane; ZN.updates.open = () => ZN.settings.open('updates');
     const oldSnip = ZN.snip;
     if (oldSnip) {
@@ -455,6 +454,20 @@
       }
     }, true);
   }
+  function privacyButton() {
+    return h('button.btn', { type: 'button', onclick: openPrivacy }, 'Privacy & support');
+  }
+  function openPrivacy() {
+    const page = (label, path) => h('button.btn', { type: 'button', onclick: () =>
+      request('app.openExternal', { url: 'https://zwe-e-e.github.io/z-note/' + path })
+        .catch(() => ZN.ui.toast('Could not open this link. Check your browser and connection.', { error: true })) }, label);
+    return ZN.ui.modal({ title: 'Privacy & support', width: 520, body: [
+      h('p.modal-text', 'Use Z Note offline without an account. Notes and attachments are stored on this device. Keep exported backups in a private location.'),
+      h('p.set-note', 'If you enable sync, Z Note transfers all your notebooks, including attachments and trash, to the Google Drive or OneDrive account you choose.'),
+      h('p.set-note', 'Disconnect in Cloud sync to stop syncing. Copies already stored on your device or in the cloud remain there.'),
+      h('div.set-actions', page('Privacy policy', 'privacy.html'), page('Support', 'support.html'))
+    ], buttons: [{ label: 'Done', primary: true }] });
+  }
   function back() {
     if (document.querySelector('.menu,.pop')) { ZN.ui.closeMenu(); return true; }
     const dialogs = document.querySelectorAll('.modal');
@@ -475,7 +488,7 @@
     } catch (_) { /* In-progress forms stay open when returning to the activity. */ }
     try { await ZN.store.checkpoint(); } catch (_) { /* Keep the current activity and its unsaved editor state. */ }
   }
-  ZN.mobile = { platform, distribution: platform === 'android' && config.distribution === 'google-play' ? 'google-play' : 'preview', request, restoreHandle, prepare, background, back, saveFile };
+  ZN.mobile = { platform, distribution: platform === 'android' && config.distribution === 'google-play' ? 'google-play' : 'preview', request, restoreHandle, prepare, background, back, saveFile, openPrivacy };
   // Preserve existing Android native callers and stored handles.
   if (platform === 'android') ZN.android = ZN.mobile;
   else ZN.ios = ZN.mobile;
