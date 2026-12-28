@@ -11,6 +11,7 @@ function node(tag, ...args) {
   const props = args[0] && typeof args[0] === 'object' && !Array.isArray(args[0]) && !args[0].tag ? args.shift() : {};
   const el = { tag, props, children: args.flat(Infinity).filter(x => x != null), isConnected: true,
     value: props.value || '', disabled: !!props.disabled, hidden: false, focus() {},
+    setAttribute(name, value) { this.props[name] = value; },
     append(...values) { this.children.push(...values.flat(Infinity).filter(x => x != null)); },
     replaceChildren(...values) { this.children = []; this.append(...values); },
     get childElementCount() { return this.children.filter(x => x && x.tag).length; },
@@ -20,7 +21,7 @@ function node(tag, ...args) {
 }
 const textOf = el => typeof el === 'string' ? el : el && el.children ? el.children.map(textOf).join(' ') : '';
 const walk = el => [el, ...(el && el.children || []).flatMap(walk)];
-const button = (modal, text) => walk(modal.el).find(el => el && el.tag && el.tag.startsWith('button') && textOf(el) === text);
+const button = (modal, text) => walk(modal.el).find(el => el && el.tag && el.tag.startsWith('button') && textOf(el).trim() === text);
 const input = modal => walk(modal.el).find(el => el && el.tag && el.tag.startsWith('input'));
 function events() {
   const listeners = new Map();
@@ -155,6 +156,77 @@ test('iPhone offers the folder on first launch while Android keeps its existing 
 });
 
 for (const platform of ['ios', 'android']) {
+  test(platform + ': setup, sidebar and settings share the same five actions without signing in', async () => {
+    const h = harness(platform, { google: () => ({}) });
+    const rows = ['Download backup', 'Restore from backup', 'Open from existing folder', 'Save to local folder', 'Save on Google Drive'];
+    const actions = root => walk(root).filter(el => el?.tag?.includes('.notebook-action') && el.tag.startsWith('button')).map(el => textOf(el).trim());
+    await h.ZN.setup.init();
+    assert.deepEqual(actions(h.active().el), rows);
+    await h.click(button(h.active(), 'Use this phone for now'));
+    assert.equal(h.meta.get(platform + 'Setup'), true);
+    h.active().close();
+    assert.deepEqual(actions(h.ZN.sync.pane()), rows);
+    h.ZN.sourceFolder.open();
+    assert.equal(h.active().o.title, 'Sync & backup');
+    assert.deepEqual(actions(h.active().el), rows);
+    const open = button(h.active(), rows[2]);
+    const providers = walk(h.active().el).find(el => el?.tag === 'div.notebook-open-options');
+    assert.equal(providers.hidden, true);
+    await h.click(open);
+    assert.equal(providers.hidden, false);
+    assert.equal(open.props['aria-expanded'], 'true');
+    assert.ok(button({ el: providers }, 'Open from Google Drive'));
+    assert.ok(button({ el: providers }, 'Open OneDrive notebook'));
+    assert.equal(!!button({ el: providers }, pcButton), platform === 'ios');
+    await h.click(open);
+    assert.equal(providers.hidden, true);
+    assert.equal(open.props['aria-expanded'], 'false');
+    assert.deepEqual(h.calls, []);
+  });
+  test(platform + ': saving to a local folder exports only after consent, without changing sync', async () => {
+    for (const confirm of [true, false]) {
+      const h = harness(platform, { confirm, google: () => ({}) });
+      const current = h.ZN.sync.dir = { googleDrive: true, displayPath: 'Google Drive / Journal.znote.json' };
+      const saves = [];
+      h.ZN.settings = { async download(options) { saves.push(!!options?.localCopy); } };
+      h.ZN.sourceFolder.open();
+      await h.click(button(h.active(), 'Download backup'));
+      await h.click(button(h.active(), 'Save to local folder'));
+      assert.match(h.confirms[0], /one-time JSON copy/);
+      assert.deepEqual(saves, confirm ? [false, true] : [false]);
+      assert.equal(h.ZN.sync.dir, current);
+      assert.deepEqual(h.calls, []);
+    }
+  });
+  test(platform + ': Save on Google Drive reuses the linked file and keeps failed sync actionable', async () => {
+    const h = harness(platform, { google: () => ({}) });
+    const current = h.ZN.sync.dir = { googleDrive: true, displayPath: 'Google Drive / Journal.znote.json' };
+    h.ZN.sync.direct = true;
+    let calls = 0;
+    h.ZN.sync.now = async () => ++calls === 1;
+    h.ZN.sourceFolder.open();
+    const save = button(h.active(), 'Save on Google Drive');
+    await h.click(save);
+    assert.match(textOf(h.active().el), /Synced with Google Drive \/ Journal.znote.json/);
+    h.ZN.sync.lastError = 'A conflict was detected';
+    await h.click(save);
+    assert.match(textOf(h.active().el), /A conflict was detected/);
+    assert.equal(calls, 2);
+    assert.equal(h.ZN.sync.dir, current);
+    assert.equal(save.disabled, false);
+    assert.equal(h.uploads.length, 0);
+    assert.deepEqual(h.calls, []);
+  });
+  test(platform + ': Save on Google Drive detects duplicate names including pasted file extensions', async () => {
+    const h = harness(platform, { google: method => method === 'google.status' ? { connected: true } :
+      { files: [{ id: 'file-id', name: 'Trip.znote.json', appProperties: { znote: 'notebook1' } }] } });
+    h.ZN.ui.prompt = async () => '  TRIP.znote.json  ';
+    h.ZN.sourceFolder.open();
+    await h.click(button(h.active(), 'Save on Google Drive'));
+    assert.match(textOf(h.active().el), /already exists/);
+    assert.equal(h.uploads.length, 0);
+    assert.equal(h.ZN.sync.dir, null);
+  });
   test(platform + ': Google authorization resumes on focus, confirms before upload and restores a Google handle', async () => {
     let signed = false, pending = false;
     const h = harness(platform, { google(method) {
@@ -165,7 +237,7 @@ for (const platform of ['ios', 'android']) {
     } });
     h.ZN.ui.prompt = async () => 'Test file';
     h.ZN.sourceFolder.open();
-    const opening = h.click(button(h.active(), 'Create in Google Drive')); await settle();
+    const opening = h.click(button(h.active(), 'Save on Google Drive')); await settle();
     assert.equal(h.active().o.title, 'Connect Google Drive');
     await h.click(button(h.active(), 'Sign in with Google'));
     assert.equal(h.uploads.length, 0);
@@ -198,12 +270,12 @@ for (const platform of ['ios', 'android']) {
     const h = harness(platform, { confirm: false, google: method => method === 'google.status' ? { connected: true } : { files: [] } });
     h.ZN.ui.prompt = async () => 'Test file';
     h.ZN.sourceFolder.open();
-    await h.click(button(h.active(), 'Create in Google Drive'));
+    await h.click(button(h.active(), 'Save on Google Drive'));
     assert.equal(h.uploads.length, 0);
     await h.click(button(h.active(), 'Open from Google Drive'));
     assert.match(textOf(h.active().el), /No Z Note files found/);
     assert.match(textOf(h.active().el), /Copied PC folders/);
-    assert.match(textOf(h.active().el), /Restore from a file/);
+    assert.match(textOf(h.active().el), /Restore from backup/);
     assert.equal(h.ZN.sync.dir, null);
   });
   test(platform + ': importing a PC backup uses the local picker without starting a cloud upload', async () => {
@@ -211,15 +283,17 @@ for (const platform of ['ios', 'android']) {
     let picks = 0;
     h.ZN.settings = { pickBackupFile() { picks++; } };
     h.ZN.sourceFolder.open();
-    await h.click(button(h.active(), 'Import a PC backup…'));
+    await h.click(button(h.active(), 'Restore from backup'));
     assert.equal(picks, 1);
     assert.equal(h.uploads.length, 0);
     assert.ok(h.calls.every(c => c.method === 'google.status'));
     h.ZN.sync.dir = { name: 'Connected folder' };
-    await h.click(button(h.active(), 'Import a PC backup…'));
+    await h.click(button(h.active(), 'Restore from backup'));
     assert.equal(picks, 1);
     h.ZN.sourceFolder.open();
-    assert.equal(button(h.active(), 'Import a PC backup…'), undefined);
+    await h.click(button(h.active(), 'Restore from backup'));
+    assert.match(textOf(h.active().el), /Stop syncing on this device before restoring/);
+    assert.equal(picks, 1);
   });
   test(platform + ': phone-first creation works even when OneDrive has no existing folders', async () => {
     const h = harness(platform); h.ZN.sourceFolder.open();

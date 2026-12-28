@@ -1,0 +1,162 @@
+plugins {
+    id 'com.android.application'
+}
+
+def playSigning = [
+    storeFile: providers.environmentVariable('ZNOTE_UPLOAD_KEYSTORE').orNull,
+    storePassword: providers.environmentVariable('ZNOTE_UPLOAD_STORE_PASSWORD').orNull,
+    keyAlias: providers.environmentVariable('ZNOTE_UPLOAD_KEY_ALIAS').orNull,
+    keyPassword: providers.environmentVariable('ZNOTE_UPLOAD_KEY_PASSWORD').orNull
+]
+def playSigningComplete = playSigning.values().every { it != null && !it.isBlank() }
+def playDistribution = providers.gradleProperty('znoteDistribution').orNull == 'google-play'
+
+android {
+    namespace 'io.github.zweeee.znote'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.zweeee.znote'
+        minSdk 26
+        targetSdk 36
+        versionCode 2080007
+        versionName '2.8.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        debug {
+            // Keep the preview signing identity outside the shipped source/assets,
+            // so rebuilding after a temporary tools cleanup can update this APK.
+            storeFile rootProject.file('../.public-release/android-signing/debug.keystore')
+        }
+        if (playSigningComplete) {
+            release {
+                storeFile file(playSigning.storeFile)
+                storePassword playSigning.storePassword
+                keyAlias playSigning.keyAlias
+                keyPassword playSigning.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        debug { debuggable true }
+        release {
+            // Publishing requires an owner-controlled signing key. Never fall back to debug signing.
+            minifyEnabled false
+            debuggable false
+            if (playSigningComplete) signingConfig signingConfigs.release
+        }
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/znoteAssets')
+}
+
+tasks.register('validatePlaySigning') {
+    doLast {
+        if (!playSigningComplete) {
+            throw new GradleException('Release signing is not configured. Use scripts/build-android-play.ps1 with the owner-controlled upload key; debug signing is never used for a release.')
+        }
+        if (!file(playSigning.storeFile).isFile()) throw new GradleException('The release upload keystore is missing.')
+        if (playSigning.keyAlias.equalsIgnoreCase('androiddebugkey')) throw new GradleException('A debug signing identity cannot be used for a Play release.')
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn 'validatePlaySigning' }
+
+configurations { playBundleValidation }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
+    // Build-time validation only; this is also the bundletool used by AGP.
+    playBundleValidation 'com.android.tools.build:bundletool:1.18.1'
+}
+
+tasks.register('inspectPlayBundle') {
+    dependsOn 'bundleRelease'
+    doLast {
+        def bundle = layout.buildDirectory.file('outputs/bundle/release/app-release.aab').get().asFile
+        def manifest = new File(bundle.parentFile, 'verified-manifest.xml')
+        project.javaexec {
+            classpath = configurations.playBundleValidation
+            mainClass = 'com.android.tools.build.bundletool.BundleToolMain'
+            args 'validate', '--bundle=' + bundle.absolutePath
+        }
+        manifest.withOutputStream { output ->
+            project.javaexec {
+                classpath = configurations.playBundleValidation
+                mainClass = 'com.android.tools.build.bundletool.BundleToolMain'
+                args 'dump', 'manifest', '--bundle=' + bundle.absolutePath, '--module=base'
+                standardOutput = output
+            }
+        }
+    }
+}
+
+// Package only application code. Never copy the workspace, personal notebooks,
+// backups, Windows helpers, Codex plugins or download archives into an APK.
+def repositoryRoot = rootProject.projectDir.parentFile
+def webFiles = [
+    'app/js/util.js', 'app/js/google-drive.js', 'app/js/mobile.js', 'app/js/version.js', 'app/js/icons.js', 'app/js/db.js',
+    'app/js/store.js', 'app/js/ui.js', 'app/js/awake-native.js', 'app/js/awake.js',
+    'app/js/templates.js', 'app/js/shell.js', 'app/js/home.js', 'app/js/note.js',
+    'app/js/todo.js', 'app/js/board.js', 'app/js/snip.js', 'app/js/search.js',
+    'app/js/settings.js', 'app/js/updates.js', 'app/js/update-native.js',
+    'app/js/sync.js', 'app/js/source-folder.js', 'app/js/setup.js',
+    'app/js/ai-commands.js', 'app/js/ai.js', 'app/js/main.js',
+    'app/css/theme.css', 'app/css/shell.css', 'app/css/note.css',
+    'app/css/todo.css', 'app/css/board.css', 'app/css/snip.css',
+    'app/css/mobile.css', 'app/img/icon.png'
+]
+def stagedAssets = layout.buildDirectory.dir('generated/znoteAssets')
+
+tasks.register('stageWebAssets', Sync) {
+    into stagedAssets
+    into('www') {
+        from(repositoryRoot) { include webFiles }
+        from(new File(repositoryRoot, 'Z Note.html')) { rename { 'index.html' } }
+        from(rootProject.file('web/android.js'))
+        from(new File(repositoryRoot, 'LICENSE'))
+        from(new File(repositoryRoot, 'THIRD_PARTY_NOTICES.md'))
+        from(rootProject.file('THIRD_PARTY_NOTICES.md')) { rename { 'ANDROID_THIRD_PARTY_NOTICES.md' } }
+        from(rootProject.file('APACHE-2.0.txt'))
+    }
+    inputs.files(webFiles.collect { new File(repositoryRoot, it) })
+    inputs.file new File(repositoryRoot, 'Z Note.html')
+    inputs.file rootProject.file('web/android.js')
+    inputs.property 'androidVersion', android.defaultConfig.versionName
+    inputs.property 'distribution', playDistribution ? 'google-play' : 'sideload'
+    doFirst {
+        webFiles.each { relative ->
+            if (!new File(repositoryRoot, relative).isFile()) throw new GradleException('Missing app asset: ' + relative)
+        }
+        if (!rootProject.file('web/android.js').isFile()) throw new GradleException('Missing Android bridge: web/android.js')
+    }
+    doLast {
+        def entry = new File(stagedAssets.get().asFile, 'www/index.html')
+        def html = entry.getText('UTF-8')
+        html = html.replace('<script src="app/js/google-drive.js"></script>', '').replace('<script src="app/js/drive-native.js"></script>', '')
+        def anchor = '<script src="app/js/util.js"></script>'
+        if (html.count(anchor) != 1) throw new GradleException('The Android bridge insertion point is missing or ambiguous.')
+        html = html.replace(anchor, anchor + '\n<script src="android.js"></script>\n<script src="app/js/google-drive.js"></script>\n<script src="app/js/mobile.js"></script>')
+        if (!html.contains('app/css/mobile.css')) {
+            html = html.replace('</head>', '<link rel="stylesheet" href="app/css/mobile.css">\n</head>')
+        }
+        html = html.replace('width=device-width, initial-scale=1', 'width=device-width, initial-scale=1, viewport-fit=cover')
+        entry.setText(html, 'UTF-8')
+        new File(stagedAssets.get().asFile, 'www/app/js/version.js').setText(
+            "/* Android package version. */\nwindow.ZN.version = '${android.defaultConfig.versionName}';\n", 'UTF-8')
+        if (playDistribution) {
+            def bridge = new File(stagedAssets.get().asFile, 'www/android.js')
+            bridge.append("\n/* Distribution-specific update routing. */\nif (window.ZNoteMobileConfig) window.ZNoteMobileConfig.distribution = 'google-play';\n", 'UTF-8')
+        }
+        def allowed = (webFiles + ['index.html', 'android.js', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'ANDROID_THIRD_PARTY_NOTICES.md', 'APACHE-2.0.txt']) as Set
+        fileTree(new File(stagedAssets.get().asFile, 'www')).files.each { artifact ->
+            def relative = new File(stagedAssets.get().asFile, 'www').toPath().relativize(artifact.toPath()).toString().replace('\\', '/')
+            if (!allowed.contains(relative)) throw new GradleException('Unexpected APK asset: ' + relative)
+        }
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn 'stageWebAssets' }

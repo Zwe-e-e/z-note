@@ -80,9 +80,38 @@
 .mobile-app .cloud-dialog .modal-body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .mobile-app .cloud-dialog .set-group { gap: 8px; padding-top: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .mobile-app .cloud-dialog .set-note:empty { display: none; }
-.mobile-app .cloud-provider > b { font: 600 16px/1.3 var(--font-sans); }
-.mobile-app .cloud-provider .set-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
-.mobile-app .cloud-provider .btn, .mobile-app .cloud-welcome .btn,
+.mobile-app .notebook-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.mobile-app .notebook-location { font: 600 14px/1.45 var(--font-sans); overflow-wrap: anywhere; user-select: text; }
+.mobile-app .notebook-actions, .mobile-app .notebook-connected {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 10px; margin-block: 10px 5px;
+}
+.mobile-app .notebook-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mobile-app .notebook-panel .btn { min-height: 44px; white-space: normal; line-height: 1.35; }
+.mobile-app .notebook-panel .notebook-action {
+  justify-content: flex-start; min-height: 56px; gap: 8px; padding: 11px 10px;
+  text-align: left; font-size: 14px;
+}
+.mobile-app .notebook-action svg { flex: none; }
+.mobile-app .notebook-open, .mobile-app .notebook-open-options { grid-column: 1 / -1; }
+.mobile-app .notebook-open::after {
+  content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(45deg); margin: 0 6px 4px auto; flex: none;
+}
+.mobile-app .notebook-open[aria-expanded="true"]::after { transform: rotate(225deg); margin-block: 4px 0; }
+.mobile-app .notebook-open-options, .mobile-app .notebook-options {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 8px 0;
+}
+.mobile-app .notebook-open-options { padding: 12px; background: var(--paper-2); border-radius: 8px; }
+.mobile-app .notebook-panel .notebook-status:empty { display: none; }
+.mobile-app .notebook-status.error { color: var(--red); }
+.mobile-app .notebook-manage { border-top: 1.5px dashed var(--rule-2); margin-top: 5px; }
+.mobile-app .notebook-manage summary { cursor: pointer; font: 600 14px/1.4 var(--font-sans); padding: 13px 0; }
+@media (max-width: 355px) {
+  .mobile-app .notebook-actions { grid-template-columns: minmax(0, 1fr); }
+  .mobile-app .notebook-panel .notebook-action { min-height: 46px; }
+}
+.mobile-app .cloud-welcome .btn,
 .mobile-app .mobile-folders .mobile-folder { white-space: normal; line-height: 1.3; }
 .mobile-app .mobile-folders .mobile-folder { align-items: flex-start; flex-direction: column; gap: 4px; }
 .mobile-app .mobile-folders .mobile-folder:has(svg) { align-items: center; flex-direction: row; }

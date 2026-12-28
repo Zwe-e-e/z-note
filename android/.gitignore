@@ -1,0 +1,15 @@
+.gradle/
+**/build/
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.dpapi
+*.aab
+*.apk
+google-services.json
+client_secret*.json
+keystore.properties
+.idea/
+*.iml

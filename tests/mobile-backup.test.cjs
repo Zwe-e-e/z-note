@@ -112,6 +112,21 @@ function harness(platform, options = {}) {
 }
 
 for (const platform of ['android', 'ios']) {
+  test(platform + ': local folder export round-trips photos, receipts and notes without changing cloud settings', async () => {
+    const original = harness(platform);
+    const location = clone(original.meta.get('syncLocation'));
+    const name = await original.ZN.settings.download({ localCopy: true });
+    assert.equal(name, 'Z Note local copy 2026-12-03.json');
+    assert.equal(original.saved[0].name, name);
+    assert.ok(original.calls.every(call => call.method.startsWith('export.')));
+    assert.deepEqual(original.meta.get('syncLocation'), location);
+    const restore = harness(platform);
+    restore.pages.clear(); restore.images.clear();
+    await restore.ZN.settings.importData(JSON.parse(original.saved[0].bytes.toString()), 'replace');
+    assert.equal(restore.pages.get('note1').title, original.pages.get('note1').title);
+    assert.deepEqual(Buffer.from(await restore.images.get('photo1').blob.arrayBuffer()), pngBytes);
+    assert.deepEqual(Buffer.from(await restore.images.get('receipt1').blob.arrayBuffer()), receiptBytes);
+  });
   test(platform + ': native backup confirmation completes before reporting success, and its JSON restores on the other phone platform', async () => {
     const gate = deferred(), original = harness(platform, { finishGate: gate.promise });
     const pending = original.ZN.settings.download();

@@ -186,9 +186,9 @@
     return { app: 'znote', version: 1, exported: Date.now(), settings, pages, images };
   }
 
-  async function download() {
+  async function download(options) {
     const data = await exportAll();
-    const name = 'Z Note backup ' + U.ymd() + '.json';
+    const name = (options?.localCopy ? 'Z Note local copy ' : 'Z Note backup ') + U.ymd() + '.json';
     await U.download(new Blob([JSON.stringify(data)], { type: 'application/json' }), name);
     S.setSetting('backupAt', Date.now());
     ui.toast((ZN.mobile || ZN.android) ? 'Backup saved: “' + name + '”.' : 'Backup download started: “' + name + '”. Check that the file has finished saving before closing Z Note.', { ms: 8000 });
@@ -317,6 +317,7 @@
 
   function askImport(data) {
     if (!data || data.app !== 'znote' || !Array.isArray(data.pages)) { ui.toast('That file is not a Z Note backup.', { error: true }); return; }
+    if (ZN.mobile && ZN.sync?.dir) { ui.toast('Stop syncing on this device before restoring a backup.', { error: true }); return; }
     const n = data.pages.filter(p => p && p.type !== 'notebook').length;
     const im = (data.images || data.imageFiles || []).length;
     const when = data.exported ? new Date(data.exported).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'an unknown date';
@@ -335,6 +336,7 @@
       try {
         if (S.otherWindowsOpen && await S.otherWindowsOpen()) throw new Error('Close other Z Note windows before restoring this backup.');
         if (ZN.sync && ZN.sync.pause) { await ZN.sync.pause(); paused = true; }
+        if (ZN.mobile && ZN.sync?.dir) throw new Error('Stop syncing on this device before restoring a backup.');
         const view = ZN.shell && ZN.shell.view();
         if (view && view.prepareExport) await view.prepareExport();
         const r = await importData(data, mode);
@@ -383,6 +385,11 @@
 
   /* ---------- data pane ---------- */
   function dataPane() {
+    if (ZN.mobile && ZN.sync?.pane) return h('div.settings',
+      ZN.sync.pane(),
+      ZN.sync.dir ? null : h('details.notebook-manage', h('summary', 'Start over'),
+        h('p.set-note', 'Erase all pages, photos and attachments on this device. Download a backup first.'),
+        h('button.btn.danger', { type: 'button', onclick: () => startFresh() }, ZN.icon('trash', 15), 'Start a fresh notebook…')));
     const stats = h('p.set-note', 'Counting…');
     let countVersion = 0;
     async function count() {
@@ -398,7 +405,7 @@
       const off = S.on(event, () => { if (stats.isConnected) recount(); else off(); });
     }
     return h('div.settings',
-      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this device. Use Cloud sync to connect Google Drive or OneDrive. Keep a separate backup of your notes.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
+      h('p.set-note', h('b', 'Where your notes live: '), (ZN.mobile || ZN.android) ? 'on this device. Use Sync & backup to connect Google Drive or OneDrive. Keep a separate backup of your notes.' : 'inside this browser’s storage on this PC. Turn on a sync folder to keep them in OneDrive as well and share them with your other PCs — or save a backup file from time to time.'),
       stats,
       ZN.sync ? ZN.sync.pane() : null,
       h('div.set-group', h('h3', 'Backup file'),
@@ -406,7 +413,7 @@
         h('div.set-actions',
           h('button.btn', { type: 'button', onclick: () => download().catch(e => ui.toast('Backup failed: ' + (e.message || e), { error: true })) }, ZN.icon('download', 15), 'Download a backup'),
           h('button.btn', { type: 'button', onclick: pickBackupFile }, ZN.icon('upload', 15), 'Restore from a file…'))),
-      ZN.mobile && ZN.sync?.dir ? h('p.set-note', 'Disconnect in Cloud sync before starting a fresh notebook on this device.') : h('div.set-group', h('h3', 'Start over'),
+      ZN.mobile && ZN.sync?.dir ? h('p.set-note', 'Disconnect in Sync & backup before starting a fresh notebook on this device.') : h('div.set-group', h('h3', 'Start over'),
         h('p.set-note', 'Erase every page, picture and receipt attachment on this device and begin again with the starter notebooks — Ideas, Work, Study & reference and Personal — plus the example brainstorm board. Your style choices are kept.'),
         h('div.set-actions',
           h('button.btn.danger', { type: 'button', onclick: () => startFresh() }, ZN.icon('trash', 15), 'Start a fresh notebook…'))));
@@ -422,7 +429,7 @@
     const erase = async () => {
       m.close();
       if (ZN.mobile && (synced || ZN.sync?.dir)) {
-        ui.toast('Disconnect in Cloud sync before starting a fresh notebook.', { error: true });
+        ui.toast('Disconnect in Sync & backup before starting a fresh notebook.', { error: true });
         return;
       }
       try {

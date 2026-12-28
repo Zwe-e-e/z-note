@@ -302,7 +302,7 @@
       async requestPermission() {
         await authorize(true);
         const found = await api('folder.find');
-        if (found?.treeId !== this.treeId) throw new Error('This Google account does not have the same PC notebook. Open Cloud sync to choose a folder.');
+        if (found?.treeId !== this.treeId) throw new Error('This Google account does not have the same PC notebook. Open Sync & backup to choose a folder.');
         if (!await ZN.ui.confirm('Resume syncing with My Drive → Z Note notebook on this Google account?', { title: 'Reconnect PC folder?', ok: 'Reconnect' })) return 'denied';
         await api('folder.select', { treeId: this.treeId });
         return 'granted';
@@ -387,7 +387,7 @@
             const waiting = folder ? state.folderAuthPending : state.authPending;
             button.disabled = !!waiting;
             status.textContent = (folder ? state.folderError : state.error) || (waiting ? 'Finish signing in with Google, then return to Z Note.' :
-              folder ? 'Choose the Google account you use with Drive for desktop.' : 'Choose the same Google account on both phones.');
+              folder ? 'Use the Google account that holds the notebook folder you use on your PC.' : 'Use the same Google account on all devices.');
             if (waiting) timer = setTimeout(refresh, 1200);
           } catch (e) { status.textContent = e.message; button.disabled = false; }
           finally { pending = false; }
@@ -418,7 +418,7 @@
       progress('Looking for My Drive → Z Note notebook…');
       const found = await api('folder.find');
       if (!validID(found?.treeId)) throw invalid();
-      if (!await ZN.ui.confirm('Open “My Drive → Z Note notebook”? Wait for Google Drive on your PC to finish syncing first. ' +
+      if (!await ZN.ui.confirm('Open “My Drive → Z Note notebook”? Let Z Note finish syncing on your PC first. ' +
           (ZN.sync.dir ? 'This switches your sync location. Your previous cloud copy stays where it is. ' : '') +
           'Changes and deletions will sync between this phone and PCs using that folder.', { title: 'Open your PC notebook?', ok: 'Open folder' })) return false;
       progress('Checking pages, photos and receipts… Keep Z Note open.');
@@ -431,12 +431,13 @@
       const items = await notebooks();
       if (create) {
         const title = await ZN.ui.prompt('Create in Google Drive', 'My notebook', {
-          message: 'Give the new notebook a name. You can open it from Z Note on your other phone.', ok: 'Continue'
+          message: 'Name the notebook file. Open the same file from Z Note on your other devices.', ok: 'Continue'
         });
         if (title == null) return false;
-        if (!title || title.length > 100 || /[\\/\u0000-\u001f]/.test(title)) throw new Error('Enter a name of up to 100 characters without slashes.');
-        const name = title + '.znote.json';
-        if (items.some(x => x.name.toLowerCase() === name.toLowerCase())) throw new Error('That notebook already exists. Open it or choose another name.');
+        const base = title.trim().replace(/\.znote\.json$/i, '').trim();
+        if (!base || base.length > 100 || /[\\/\u0000-\u001f]/.test(base)) throw new Error('Enter a name of up to 100 characters without slashes.');
+        const name = base + '.znote.json';
+        if (items.some(x => x.name.toLowerCase() === name.toLowerCase())) throw new Error('That notebook already exists. Choose Open from existing folder → Open from Google Drive, or use a new name.');
         if (!await ZN.ui.confirm('Save all notebooks on this phone, including notes, tasks, photos, receipts and trash, to “' + name + '” in My Drive? This phone will sync with that file.' +
           (ZN.sync.dir ? ' This replaces the current sync connection. The previous cloud copy stays where it is.' : ''), { title: 'Upload to Google Drive?', ok: 'Create and sync' })) return false;
         progress('Saving to Google Drive… Keep Z Note open.');
@@ -444,12 +445,12 @@
         catch (e) { throw new Error(e.message + ' Check Open from Google Drive before retrying. Your local notes are still here.'); }
       }
       if (!items.length) throw new Error('No Z Note files found in this account. Copied PC folders ' + (platform === 'ios' ?
-        'use “Open PC folder in Google Drive”. To import a separate copy, use Restore from a file.' :
-        'need a one-time import. Use Style & data → Sync & backup → Restore from a file with a Z Note backup, then choose Create in Google Drive.'));
+        'use “Open PC folder in Google Drive”. To import a separate copy, use Restore from backup.' :
+        'need a one-time import. Use Style & data → Sync & backup → Restore from backup with a Z Note backup, then choose Save on Google Drive.'));
       const item = await new Promise(resolve => {
         const list = h('div.mobile-folders');
         const dialog = ZN.ui.modal({ title: 'Open from Google Drive', width: 540, body: [
-          h('p.set-note', 'Choose a notebook created by Z Note. Sync the other phone first.'), list
+          h('p.set-note', 'Choose a notebook created by Z Note. Sync your other device first.'), list
         ], onClose: resolve });
         for (const entry of items) list.append(h('button.btn.mobile-folder', { type: 'button', onclick: () => dialog.close(entry) },
           entry.name, entry.modifiedTime ? h('small', new Date(entry.modifiedTime).toLocaleString()) : null));

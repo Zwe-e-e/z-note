@@ -36,7 +36,7 @@ test('mobile hides Start over during sync and blocks a stale reset control', asy
   stale.ZN.sync.dir = { name: 'Test notebook' };
   await stale.confirm();
   assert.deepEqual(stale.actions, []);
-  assert.match(stale.notices[0], /Disconnect in Cloud sync/);
+  assert.match(stale.notices[0], /Disconnect in Sync & backup/);
 });
 
 test('offline mobile reset and existing desktop reset still work after confirmation', async () => {

@@ -1,0 +1,12 @@
+plugins {
+    id 'com.android.application' version '8.13.2' apply false
+}
+
+// Windows cloud-sync clients can lock generated resource directories during a
+// rebuild. The PowerShell build uses a local temporary output root instead.
+def externalBuildRoot = providers.gradleProperty('znoteBuildRoot').orNull
+if (externalBuildRoot) {
+    allprojects { project ->
+        project.layout.buildDirectory = new File(externalBuildRoot, project == rootProject ? 'root' : project.name)
+    }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Public OAuth application identifier; never a client secret. -->
+    <string name="onedrive_client_id" translatable="false">1d1e8546-1f28-4767-87e1-3664975237a5</string>
+</resources>
