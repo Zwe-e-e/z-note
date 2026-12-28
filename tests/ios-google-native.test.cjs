@@ -41,6 +41,9 @@ test('iOS registers only the Google callback and exposes Google Drive plus local
 
 test('iOS removes only the old, device-specific account record on upgrade', () => {
   const delegate = source('AppDelegate.swift');
+  assert.match(delegate, /guard !legacyConnectionCleared, !clearingLegacyConnection else/);
+  assert.match(delegate, /defer \{ self\.clearingLegacyConnection = false \}/);
+  assert.match(delegate, /await Task\.detached\(priority: \.utility\) \{[\s\S]*?return SecItemDelete\(query as CFDictionary\)\s*\}\.value/);
   assert.match(delegate, /kSecClass as String: kSecClassGenericPassword/);
   assert.match(delegate, /kSecAttrService as String: "io\.github\.zweeee\.znote\.ios\.onedrive"/);
   assert.match(delegate, /kSecAttrAccount as String: "account-v1"/);

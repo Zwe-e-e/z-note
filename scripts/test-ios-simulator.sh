@@ -18,7 +18,10 @@ bounded() {
 const cp = require('node:child_process');
 const [seconds, command, ...args] = process.argv.slice(2);
 const result = cp.spawnSync(command, args, { stdio: 'inherit', timeout: Number(seconds) * 1000, killSignal: 'SIGTERM' });
-if (result.error) { console.error(command + ': ' + result.error.message); process.exit(1); }
+if (result.error) {
+  console.error([command, ...args.slice(0, 2)].join(' ') + ' (limit ' + seconds + 's): ' + result.error.message);
+  process.exit(1);
+}
 process.exit(result.status ?? 1);
 NODE
 }
@@ -46,7 +49,8 @@ cleanup() {
 trap cleanup EXIT
 bounded 60 xcrun simctl boot "$SIMULATOR_UUID"
 bounded 300 xcrun simctl bootstatus "$SIMULATOR_UUID" -b
-bounded 120 xcrun simctl install "$SIMULATOR_UUID" "$APP"
+echo "Installing on isolated $FAMILY simulator."
+bounded 180 xcrun simctl install "$SIMULATOR_UUID" "$APP"
 
 if [[ "$FAMILY" != storage ]]; then
   # Status overrides are cosmetic and unavailable on some Xcode runtimes.
@@ -60,7 +64,10 @@ for PHASE in "${PHASES[@]}"; do
     # This checks same-build reinstall persistence, not a prior-version migration.
     bounded 120 xcrun simctl install "$SIMULATOR_UUID" "$APP"
   fi
-  bounded 30 xcrun simctl launch "$SIMULATOR_UUID" "$BUNDLE_ID" \
+  # A cold simulator can still be starting system services after bootstatus.
+  # Wait for launch separately from the unchanged in-app verification deadline.
+  echo "Launching $FAMILY / $PHASE."
+  bounded 150 xcrun simctl launch "$SIMULATOR_UUID" "$BUNDLE_ID" \
     "--znote-storage-smoke=$PHASE" "--znote-storage-run=$RUN" | tee "$LOG/$PHASE-launch.log"
   CONTAINER="$(bounded 30 xcrun simctl get_app_container "$SIMULATOR_UUID" "$BUNDLE_ID" data)"
   REPORT="$CONTAINER/Library/Application Support/ZNote-Simulator-Smoke/$RUN-$PHASE.json"
