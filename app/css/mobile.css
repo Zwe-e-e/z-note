@@ -77,6 +77,17 @@
 .mobile-folders { display: grid; gap: 8px; max-height: 42dvh; overflow-y: auto; margin-block: 12px; }
 .mobile-folder { justify-content: flex-start; text-align: left; overflow-wrap: anywhere; min-height: 48px; }
 .mobile-app .source-folder-value { overflow-wrap: anywhere; }
+.mobile-app .cloud-dialog .modal-body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.mobile-app .cloud-dialog .set-group { gap: 8px; padding-top: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.mobile-app .cloud-dialog .set-note:empty { display: none; }
+.mobile-app .cloud-provider > b { font: 600 16px/1.3 var(--font-sans); }
+.mobile-app .cloud-provider .set-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+.mobile-app .cloud-provider .btn, .mobile-app .cloud-welcome .btn,
+.mobile-app .mobile-folders .mobile-folder { white-space: normal; line-height: 1.3; }
+.mobile-app .mobile-folders .mobile-folder { align-items: flex-start; flex-direction: column; gap: 4px; }
+.mobile-app .mobile-folders .mobile-folder:has(svg) { align-items: center; flex-direction: row; }
+.mobile-app .mobile-folder small { color: var(--ink-2); font-weight: 400; }
+.mobile-app .cloud-welcome .modal-foot { display: grid; grid-template-columns: 1fr; overflow-y: auto; }
 
 @media (pointer: coarse) {
   .btn, .btn.sm, .seg button, .tab, .menu-item, .task-layout-option, .todo-column-add, .budget-booking-toggle { min-height: 44px; }

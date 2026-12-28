@@ -65,6 +65,7 @@
     handle = handle || sync.dir;
     if (direct === undefined) direct = sync.direct;
     if (create === undefined) create = true;
+    if (handle.googleDrive) await handle.snapshot();
     const root = direct ? handle : await handle.getDirectoryHandle(SUB, { create });
     return {
       pages: await root.getDirectoryHandle('pages', { create }),
@@ -74,7 +75,7 @@
   }
 
   async function locate(handle, existing) {
-    const direct = handle.name === SUB;
+    const direct = !!handle.googleDrive || handle.name === SUB;
     try { return { direct, folders: await folders(handle, direct, false) }; }
     catch (e) {
       if (e.name !== 'NotFoundError') throw e;
@@ -317,6 +318,8 @@
           }
           if (r) for (const name of r.extra) { await remove(f.pages, name); pageCache.delete(name); }
         }
+        // Google Drive publishes the staged changes together as a single file.
+        if (sync.dir.googleDrive) await sync.dir.commit();
       }
 
       sync.lastAt = S.settings.syncAt = Date.now();
@@ -352,15 +355,16 @@
     return true;
   }
 
-  function askHow(count) {
+  function askHow(count, google) {
     return new Promise(resolve => {
       let m = null, picked = null;
       const pick = v => { picked = v; m.close(); return false; };
       m = ui.modal({
-        title: 'That folder already holds a notebook', width: 520,
+        title: google ? 'Combine with Google Drive?' : 'That folder already holds a notebook', width: 520,
         body: [
-          h('p.modal-text', 'It has ' + count + (count === 1 ? ' page' : ' pages') + ', and this PC has pages of its own too.'),
-          h('p.modal-text', h('b', 'Combine both'), ' keeps pages unique to either notebook. When the same page was edited in both places, its newer copy wins. Save a backup first if both PCs have edited the same pages.')
+          h('p.modal-text', google ? 'This Google Drive file has ' + count + (count === 1 ? ' page.' : ' pages.') + ' Combining will also upload this phone’s notes, photos, receipts and trash to that file.' :
+            'It has ' + count + (count === 1 ? ' page' : ' pages') + ', and this ' + (ZN.mobile ? 'phone' : 'PC') + ' has pages of its own too.'),
+          h('p.modal-text', h('b', 'Combine both'), ' keeps pages unique to either notebook. When the same page was edited in both places, its newer copy wins. Save a backup first if both devices have edited the same pages.')
         ],
         buttons: [
           { label: 'Cancel', quiet: true },
@@ -393,9 +397,9 @@
       const remote = location.folders ? await scanPages(location.folders.pages) : new Map();
       let choice = o.choice || 'merge';
       const pristine = localPristine() && !(S.memoryOnly ? await S.listBlobs() : await db.all('blobs')).length;
-      if (remote.size && !o.choice) {
+      if ((remote.size || handle.googleDrive) && !o.choice) {
         if (pristine) choice = 'adopt';
-        else if (S.pages.size) choice = await askHow(remote.size);
+        else if (S.pages.size || handle.googleDrive) choice = await askHow(remote.size, handle.googleDrive);
       }
       if (!choice) return false;
       if (choice !== 'merge' && !(choice === 'adopt' && pristine)) throw new Error('Save a backup and combine the notebooks to keep this PC’s notes.');
@@ -438,7 +442,7 @@
     if ((await permission(true, handle)) !== 'ready') throw new Error('Z Note was not allowed to use that folder.');
     return exclusive(async () => {
       if (paused) throw new Error('An app update is in progress. Try creating the notebook again when it finishes.');
-      if (S.memoryOnly) throw new Error('Save your notes on this device before creating a OneDrive notebook.');
+      if (S.memoryOnly) throw new Error('Save your notes on this device before creating a cloud notebook.');
       const conflict = () => new Error('That folder is no longer empty. Choose a new folder, or use Open existing notebook to recover a previous upload.');
       const empty = async dir => { for await (const entry of dir.entries()) { throw conflict(); } };
       const createFile = async (dir, name, blob) => {
@@ -485,7 +489,7 @@
         if (paused) throw new Error('An app update is in progress. Try creating the notebook again when it finishes.');
         // Recheck after reading local attachments, before the first cloud write.
         await empty(handle);
-        const direct = handle.name === SUB;
+        const direct = !!handle.googleDrive || handle.name === SUB;
         const f = await folders(handle, direct, true);
         await empty(f.pages); await empty(f.images); await empty(f.deleted);
         for (const name of deleted) await createFile(f.deleted, name, new Blob(['']));
@@ -500,6 +504,7 @@
         for (const pg of pages) {
           await createFile(f.pages, pg.id + '.json', new Blob([JSON.stringify(pg)], { type: 'application/json' }));
         }
+        if (handle.googleDrive) await handle.commit();
         // Only remember a usable connection after the complete first upload.
         await db.put('meta', { handle, direct }, 'syncLocation'); locationSaved = true;
         sync.dir = handle; sync.direct = direct; sync.state = 'ready'; sync.lastError = '';
@@ -630,6 +635,13 @@
   function showBanner() {
     const top = document.getElementById('topbar');
     if (banner || !top || !sync.dir) return;
+    if (sync.dir.googleDrive) {
+      banner = h('div.banner.sync-access-banner', ZN.icon('folder', 16),
+        h('span', 'Sign in to Google Drive to resume sync with “' + sync.dir.name + '”.'),
+        h('button.btn.sm', { type: 'button', onclick: () => sync.unlock() }, 'Sign in'),
+        h('button.ibtn.sm', { type: 'button', 'aria-label': 'Dismiss', onclick: hideBanner }, ZN.icon('x', 14)));
+      top.after(banner); return;
+    }
     banner = h('div.banner.sync-access-banner', ZN.icon('folder', 16),
       h('span', 'Sync with “' + sync.dir.name + '” needs folder access on this PC. If its location has changed, select the notebook here.'),
       h('button.btn.sm', { type: 'button', onclick: async () => { if (await sync.unlock()) ui.toast('Sync is back on.'); } }, 'Allow'),

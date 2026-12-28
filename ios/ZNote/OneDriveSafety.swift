@@ -71,6 +71,39 @@ enum OneDriveAuthDiagnostics {
     }
 }
 
+enum OneDriveSignIn {
+    static let redirectURI = "io.github.zweeee.znote.ios://auth"
+
+    static func authorizationCode(from callback: URL, expectedState: String) throws -> String {
+        let invalid = NativeError(name: "NotAllowedError", message: "Microsoft returned an invalid sign-in response.")
+        // Compare the literal address before decoding query values. Allow a single
+        // root slash and a trailing empty #, but never read credentials from a fragment.
+        let address = callback.absoluteString.prefix { $0 != "?" }
+        guard callback.baseURL == nil, address == redirectURI || address == redirectURI + "/",
+              let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+              (parts.percentEncodedFragment ?? "").isEmpty,
+              let items = parts.queryItems else { throw invalid }
+
+        let states = items.filter { $0.name == "state" }
+        let codes = items.filter { $0.name == "code" }
+        let errors = items.filter { $0.name == "error" }
+        guard !expectedState.isEmpty, states.count == 1, states[0].value == expectedState,
+              codes.count + errors.count == 1 else { throw invalid }
+
+        if let item = errors.first {
+            guard let category = item.value,
+                  category.range(of: "^[A-Za-z0-9_.-]+\\z", options: .regularExpression) != nil else { throw invalid }
+            var payload = ["error": category]
+            let descriptions = items.filter { $0.name == "error_description" }
+            if descriptions.count == 1 { payload["error_description"] = descriptions[0].value }
+            throw OneDriveAuthDiagnostics.failure(status: 400, payload: payload)
+        }
+        guard let code = codes.first?.value, !code.isEmpty,
+              code.utf8.allSatisfy({ (0x21...0x7e).contains($0) }) else { throw invalid }
+        return code
+    }
+}
+
 enum OneDriveNotebookCreation {
     typealias Request = (_ method: String, _ endpoint: String, _ body: Data?) async throws -> [String: Any]
 

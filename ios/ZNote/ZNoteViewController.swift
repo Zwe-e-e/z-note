@@ -9,6 +9,7 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private var web: WKWebView!
     private let assets = BundledAssets()
     private lazy var drive = OneDriveClient(presentationAnchor: { [weak self] in self?.view.window })
+    private var google: GoogleDriveClient?
     private var awake = false
     private var foreground = false
     private var generation = 0
@@ -86,6 +87,7 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
     func close() {
         UIApplication.shared.isIdleTimerDisabled = false
         drive.close()
+        google?.close()
         cancelExports(message: "File save cancelled.")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "ZNoteIOS")
     }
@@ -118,6 +120,11 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
     private func dispatch(_ method: String, _ args: [String: Any]) async throws -> Any {
         if method.hasPrefix("drive.") { return try await drive.handle(method: method, args: args) }
+        if method.hasPrefix("google.") {
+            let client = google ?? GoogleDriveClient(presentationAnchor: { [weak self] in self?.view.window })
+            google = client
+            return try await client.handle(method: method, args: args)
+        }
         switch method {
         case "awake.set":
             guard let enabled = args["enabled"] as? Bool else { throw invalid("Invalid keep-awake setting.") }
@@ -278,6 +285,7 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         generation += 1
+        google?.resetEditor()
         cancelExports(message: "File save cancelled because the page changed.")
     }
 
@@ -298,6 +306,7 @@ final class ZNoteViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         generation += 1
+        google?.resetEditor()
         cancelExports(message: "The editor restarted before the file was saved.")
         let alert = UIAlertController(title: "Reopen the editor", message: "iOS stopped the editor. Saved notes remain on this phone; the most recent unsaved text may need to be entered again.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Reopen", style: .default) { [weak self] _ in self?.web.load(URLRequest(url: BundledAssets.startURL)) })

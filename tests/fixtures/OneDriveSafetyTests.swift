@@ -39,6 +39,62 @@ private struct OneDriveSafetyTests {
         var passed = 0
         func done() { passed += 1 }
 
+        let redirect = "io.github.zweeee.znote.ios://auth"
+        let success = "?code=opaque%2Bcode%2F%3D&state=expected&session_state=other"
+        for address in [redirect, redirect + "/"] {
+            for suffix in ["", "#"] {
+                let url = URL(string: address + success + suffix)!
+                let code = try OneDriveSignIn.authorizationCode(from: url, expectedState: "expected")
+                try check(code == "opaque+code/=", "Accept only the query code, decoded once")
+            }
+        }
+        done()
+
+        func rejectCallback(_ value: String, expectedState: String = "expected") throws {
+            do {
+                _ = try OneDriveSignIn.authorizationCode(from: URL(string: value)!, expectedState: expectedState)
+                throw TestFailure.failed("Invalid callback accepted")
+            } catch let error as NativeError {
+                try check(error.name == "NotAllowedError" && !error.message.contains("SENSITIVE"),
+                          "Invalid callback should return a safe local error")
+            }
+        }
+        for address in ["io.github.zweeee.znote://auth", "io.github.zweeee.znote.ios://user@auth",
+                        "io.github.zweeee.znote.ios://auth@elsewhere", redirect + ":443", redirect + ".test",
+                        redirect + "//", redirect + "/other", redirect + "/%2F"] {
+            try rejectCallback(address + success)
+        }
+        try rejectCallback(redirect + success + "#code=SENSITIVE")
+        try rejectCallback(redirect + "#state=expected&code=SENSITIVE")
+        done()
+
+        for query in ["code=SENSITIVE", "state=wrong&code=SENSITIVE", "state=&code=value",
+                      "state=expected&state=expected&code=value", "state=expected&%73tate=wrong&code=value",
+                      "state=expected", "state=expected&code", "state=expected&code=",
+                      "state=expected&code=one&code=two", "state=expected&code=one&%63ode=",
+                      "state=expected&code=%20", "state=expected&code=bad%0Avalue",
+                      "state=expected&error", "state=expected&error=", "state=expected&error=access_denied%0A",
+                      "state=expected&error=one&error=two", "state=wrong&error=access_denied",
+                      "state=expected&code=SENSITIVE&error=access_denied"] {
+            try rejectCallback(redirect + "?" + query)
+        }
+        try rejectCallback(redirect + "?state=&code=value", expectedState: "")
+        done()
+
+        for category in ["access_denied", "unknown_SENSITIVE"] {
+            let url = URL(string: redirect + "?state=expected&error=" + category + "&error_description=AADSTS65001%3A%20SENSITIVE#")!
+            do {
+                _ = try OneDriveSignIn.authorizationCode(from: url, expectedState: "expected")
+                throw TestFailure.failed("OAuth error accepted as a code")
+            } catch let failure as OneDriveHTTPFailure {
+                let message = OneDriveAuthDiagnostics.message(for: failure, stage: .callback)
+                try check(message.contains(category == "access_denied" ? category : "oauth_error")
+                          && message.contains("AADSTS65001") && !message.contains("SENSITIVE"),
+                          "Keep only the safe OAuth category and numeric diagnostic")
+            }
+        }
+        done()
+
         let denied = OneDriveAuthDiagnostics.failure(status: 400, payload: [
             "error": "access_denied", "error_codes": [65001, "50020", "not-a-code", true],
             "error_description": "SENSITIVE account@example.test https://secret.test/token?code=secret AADSTS700016: more SENSITIVE"
@@ -140,6 +196,6 @@ private struct OneDriveSafetyTests {
         _ = try await expectFailure("DataError") { try await alreadyBrowsed.create(browsed: ["own!parent", "own!fresh"]) }
         done()
 
-        print("OneDrive native safety: \(passed) scenario groups passed (diagnostics and fresh-folder creation).")
+        print("OneDrive native safety: \(passed) scenario groups passed (sign-in, diagnostics and fresh-folder creation).")
     }
 }

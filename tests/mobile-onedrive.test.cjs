@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app/js/mobile.js'), 'utf8');
+const googleSource = fs.readFileSync(path.join(__dirname, '../app/js/google-drive.js'), 'utf8');
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
 function node(tag, ...args) {
   const props = args[0] && typeof args[0] === 'object' && !Array.isArray(args[0]) && !args[0].tag ? args.shift() : {};
@@ -39,6 +40,7 @@ function harness(platform, options = {}) {
     const message = JSON.parse(raw); calls.push(message);
     Promise.resolve().then(async () => {
       const { method, args } = message;
+      if (method.startsWith('google.')) return options.google(method, args);
       if (method === 'drive.status') {
         statusReads++;
         if (options.status) return options.status(statusReads, { connected, authPending });
@@ -76,6 +78,7 @@ function harness(platform, options = {}) {
   window.ZNoteMobileConfig = { platform, bridge, redirectURI: 'io.github.zweeee.znote.ios://auth' };
   const context = { window, document, Blob, File, DOMException, Uint8Array, atob, btoa,
     setTimeout(fn, ms) { timers.set(++timerID, { fn, ms }); return timerID; }, clearTimeout(id) { timers.delete(id); } };
+  if (options.google) vm.runInNewContext(googleSource, context);
   vm.runInNewContext(source, context); ZN.mobile.prepare();
   const active = () => modals.filter(x => !x.closed).at(-1);
   async function click(el) { assert.ok(el); assert.equal(el.disabled, false); await el.props.onclick({ currentTarget: el, target: el }); await settle(); }
@@ -87,6 +90,55 @@ function harness(platform, options = {}) {
 }
 
 for (const platform of ['ios', 'android']) {
+  test(platform + ': Google authorization resumes on focus, confirms before upload and restores a Google handle', async () => {
+    let signed = false, pending = false;
+    const h = harness(platform, { google(method) {
+      if (method === 'google.status') return { connected: signed, authPending: pending };
+      if (method === 'google.signIn') { pending = true; return { pending: true }; }
+      if (method === 'google.list') return { files: [] };
+      throw new Error(method);
+    } });
+    h.ZN.ui.prompt = async () => 'Test file';
+    h.ZN.sourceFolder.open();
+    const opening = h.click(button(h.active(), 'Create in Google Drive')); await settle();
+    assert.equal(h.active().o.title, 'Connect Google Drive');
+    await h.click(button(h.active(), 'Sign in with Google'));
+    assert.equal(h.uploads.length, 0);
+    signed = true; pending = false; h.window.emit('focus');
+    await opening;
+    assert.match(h.confirms[0], /photos, receipts and trash/);
+    assert.equal(h.uploads[0].googleDrive, true);
+    const saved = { ...structuredClone(h.uploads[0]), treeId: 'sample-file-1' };
+    const restored = h.ZN.mobile.restoreHandle(saved);
+    assert.equal(restored.displayPath, 'Google Drive / Test file.znote.json');
+    assert.equal(await restored.queryPermission(), 'granted');
+    assert.equal(h.ZN.mobile.restoreHandle({ ...saved, treeId: '../unsafe' }), null);
+    assert.equal(h.calls.some(c => c.method.startsWith('drive.')), false);
+    assert.equal(h.window.listeners.get('focus').size, 0);
+    assert.equal(h.document.listeners.get('visibilitychange').size, 0);
+  });
+  test(platform + ': cancelling Google sign-in stops polling and leaves the OneDrive selection untouched', async () => {
+    const h = harness(platform, { google: method => ({ connected: false, authPending: method === 'google.status' }) });
+    const original = h.ZN.sync.dir = { name: 'Travel', displayPath: 'OneDrive/Travel' };
+    h.ZN.sourceFolder.open();
+    const opening = h.click(button(h.active(), 'Open from Google Drive')); await settle();
+    assert.equal(h.active().o.title, 'Connect Google Drive');
+    h.active().close(); await opening;
+    assert.equal(h.calls.filter(c => c.method === 'google.cancelSignIn').length, 1);
+    assert.equal(h.uploads.length, 0);
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.ZN.sync.dir, original);
+  });
+  test(platform + ': a refused Google upload does not write, and an empty listing suggests creation', async () => {
+    const h = harness(platform, { confirm: false, google: method => method === 'google.status' ? { connected: true } : { files: [] } });
+    h.ZN.ui.prompt = async () => 'Test file';
+    h.ZN.sourceFolder.open();
+    await h.click(button(h.active(), 'Create in Google Drive'));
+    assert.equal(h.uploads.length, 0);
+    await h.click(button(h.active(), 'Open from Google Drive'));
+    assert.match(textOf(h.active().el), /No Z Note files found/);
+    assert.equal(h.ZN.sync.dir, null);
+  });
   test(platform + ': phone-first creation works even when OneDrive has no existing folders', async () => {
     const h = harness(platform); h.ZN.sourceFolder.open();
     const origin = h.active(); assert.equal(button(origin, 'Sync now').disabled, true);

@@ -256,14 +256,19 @@ function observeWrites(parent, options = {}) {
   return writes;
 }
 
-test('phone-first creation uploads notes, photos, receipts and deletions, then another device opens and syncs it', async () => {
-  const parent = new Dir('My phone notebook'), writes = observeWrites(parent);
+function phoneNotebook(photo = 'original-photo') {
   const pages = illustratedPages().concat({ ...page('budget1', 'Trip expenses'), type: 'budget',
     content: { expenses: [{ id: 'expense1', amount: 100, attachments: ['receipt1'] }] } });
   const images = [
-    { id: 'photo1', blob: new Blob(['original-photo'], { type: 'image/png' }), mime: 'image/png', kind: 'image', created: 100, mod: 900 },
+    { id: 'photo1', blob: new Blob([photo], { type: 'image/png' }), mime: 'image/png', kind: 'image', created: 100, mod: 900 },
     { id: 'receipt1', blob: new Blob(['%PDF-synthetic-receipt'], { type: 'application/pdf' }), mime: 'application/pdf', kind: 'attachment', name: 'Hotel.pdf', created: 110, mod: 950 }
   ];
+  return { pages, images };
+}
+
+test('phone-first creation uploads notes, photos, receipts and deletions, then another device opens and syncs it', async () => {
+  const parent = new Dir('My phone notebook'), writes = observeWrites(parent);
+  const { pages, images } = phoneNotebook();
   const phone = harness({ pages, images });
   phone.ZN.budget = { attachmentIds: p => p.content.expenses.flatMap(expense => expense.attachments || []) };
   phone.S.settings.tomb['p:deleted1'] = Date.now();
@@ -297,6 +302,195 @@ test('phone-first creation uploads notes, photos, receipts and deletions, then a
   phone.S.attachmentInfo = pc.S.attachmentInfo;
   assert.equal(await phone.sync.now(), true);
   assert.equal(phone.pages.get('note1').title, 'Edited on PC');
+});
+
+// Only the native Drive transport is simulated. Each phone has its own adapter,
+// cache and sync engine. Uploads are private until their conditional commit.
+function googleCloud() {
+  const cloud = { version: 0, uploads: new Map(), reads: 0 };
+  let serial = 0;
+  const item = () => ({
+    id: 'drive-file_1', name: cloud.name, appProperties: { znote: 'notebook1' },
+    version: String(cloud.version), etag: '"revision-' + cloud.version + '"', size: String(cloud.bytes.length)
+  });
+  cloud.request = async (method, args = {}) => {
+    const upload = cloud.uploads.get(args.writeId);
+    switch (method) {
+      case 'google.status': return { connected: true };
+      case 'google.list': return { files: cloud.version ? [item()] : [] };
+      case 'google.stat':
+        assert.equal(args.id, item().id);
+        return item();
+      case 'google.read':
+        assert.equal(args.id, item().id);
+        assert.equal(args.etag, item().etag);
+        cloud.reads++;
+        return { base64: cloud.bytes.subarray(args.offset, args.offset + args.length).toString('base64') };
+      case 'google.writeBegin': {
+        const writeId = String(++serial);
+        cloud.uploads.set(writeId, { ...args, bytes: Buffer.alloc(0) });
+        return { writeId };
+      }
+      case 'google.writeChunk':
+        assert.equal(args.offset, upload.bytes.length);
+        if (cloud.interrupt && args.offset) throw new Error('Upload interrupted');
+        upload.bytes = Buffer.concat([upload.bytes, Buffer.from(args.base64, 'base64')]);
+        return {};
+      case 'google.writeCommit':
+        if (cloud.beforeCommit) await cloud.beforeCommit();
+        assert.equal(upload.bytes.length, upload.size);
+        if (cloud.version) {
+          assert.equal(upload.id, item().id);
+          if (upload.etag !== item().etag) throw new Error('Precondition failed (412)');
+        }
+        cloud.bytes = upload.bytes;
+        cloud.name = upload.name;
+        cloud.version++;
+        cloud.uploads.delete(args.writeId);
+        return item();
+      case 'google.writeAbort':
+        cloud.uploads.delete(args.writeId);
+        return {};
+      default: assert.fail('Unexpected native request ' + method);
+    }
+  };
+  return cloud;
+}
+
+function googlePhone(cloud, platform, options) {
+  const phone = harness(options), { ZN } = phone;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../app/js/google-drive.js'), 'utf8'),
+    { window: { ZN }, Blob, File, DOMException });
+  const drive = ZN.createGoogleDrive({
+    request: cloud.request, platform, CHUNK: 196608, MAX_FILE: 100 * 1024 * 1024,
+    bytes64: bytes => Buffer.from(bytes).toString('base64'),
+    from64: text => Uint8Array.from(atob(text), c => c.charCodeAt(0))
+  });
+  ZN.mobile = { platform, restoreHandle: drive.restore };
+  ZN.budget = { attachmentIds: p => p.content.expenses.flatMap(expense => expense.attachments || []) };
+  phone.S.attachmentInfo = async blob => ({ mime: blob.type, size: blob.size });
+  ZN.ui.prompt = async () => 'Travel';
+  ZN.ui.confirm = async () => true;
+  const modal = ZN.ui.modal;
+  ZN.ui.modal = o => {
+    if (o.title !== 'Open from Google Drive') return modal(o);
+    queueMicrotask(() => o.body[1].children[0].onclick());
+    return { close: o.onClose };
+  };
+  return { ...phone, choose: create => drive.choose(create, () => {}) };
+}
+
+test('Google Drive round-trips notes, boards, chunked photos, receipts and deletions across Android and iOS after restart', async () => {
+  const cloud = googleCloud(), photo = Buffer.alloc(196609, 0xff);
+  photo[photo.length - 1] = 0;
+  const data = phoneNotebook(photo), android = googlePhone(cloud, 'android', data);
+  const deleted = android.S.settings.tomb['p:gone1'] = Date.now();
+  assert.equal(await android.choose(true), true);
+  assert.equal(android.sync.direct, true);
+  assert.equal(android.meta.get('syncLocation').handle.treeId, 'drive-file_1');
+  assert.equal(cloud.name, 'Travel.znote.json');
+  assert.deepEqual(android.mutations, []);
+  const ios = googlePhone(cloud, 'ios');
+  assert.equal(await ios.choose(false), true);
+  assert.equal(cloud.version, 1, 'opening must not rewrite the shared file');
+  assert.ok(cloud.reads > 1);
+  assert.equal(ios.pages.get('note1').content.blocks[0].html, data.pages[1].content.blocks[0].html);
+  assert.equal(ios.pages.get('board1').content.items[1].src, 'photo1');
+  assert.deepEqual(Buffer.from(await ios.images.get('photo1').blob.arrayBuffer()), photo);
+  assert.equal(ios.images.get('photo1').mod, 900);
+  assert.equal(ios.pages.get('budget1').content.expenses[0].attachments[0], 'receipt1');
+  assert.equal(ios.images.get('receipt1').name, 'Hotel.pdf');
+  assert.equal(await ios.images.get('receipt1').blob.text(), '%PDF-synthetic-receipt');
+  assert.equal(ios.S.settings.tomb['p:gone1'], deleted);
+
+  ios.pages.set('note1', { ...ios.pages.get('note1'), title: 'iPhone edit', mod: 30000 });
+  ios.pages.delete('board1');
+  ios.S.settings.tomb['p:board1'] = Date.now();
+  assert.equal(await ios.sync.now(), true);
+  const reopened = googlePhone(cloud, 'android', { ...data, meta: structuredClone(android.meta) });
+  await reopened.sync.init();
+  await reopened.sync.idle();
+  assert.equal(reopened.sync.state, 'ready');
+  assert.equal(reopened.sync.dir.googleDrive, true);
+  assert.equal(reopened.pages.get('note1').title, 'iPhone edit');
+  assert.equal(reopened.pages.has('board1'), false);
+  assert.equal(cloud.version, 2);
+  reopened.pages.set('note2', page('note2', 'Android edit'));
+  assert.equal(await reopened.sync.now(), true);
+  assert.equal(await ios.sync.now(), true);
+  assert.equal(ios.pages.get('note2').title, 'Android edit');
+});
+
+test('Google Drive aborts an interrupted upload without publishing partial data or remembering an incomplete creation', async () => {
+  const cloud = googleCloud(), phone = googlePhone(cloud, 'ios', phoneNotebook(Buffer.alloc(200000)));
+  cloud.interrupt = true;
+  await assert.rejects(phone.choose(true), /Upload interrupted/);
+  assert.equal(cloud.uploads.size, 0);
+  assert.equal(cloud.version, 0);
+  assert.equal(phone.meta.has('syncLocation'), false);
+  assert.equal(phone.sync.dir, null);
+  assert.equal(phone.pages.get('note1').title, 'Saved note');
+  cloud.interrupt = false;
+  assert.equal(await phone.choose(true), true);
+  const original = cloud.bytes;
+  phone.pages.set('note2', page('note2', 'Keep for retry'));
+  cloud.interrupt = true;
+  assert.equal(await phone.sync.now(), false);
+  assert.match(phone.sync.lastError, /Upload interrupted/);
+  assert.equal(cloud.uploads.size, 0);
+  assert.equal(cloud.bytes, original);
+  assert.equal(phone.pages.get('note2').title, 'Keep for retry');
+  cloud.interrupt = false;
+  assert.equal(await phone.sync.now(), true);
+  const other = googlePhone(cloud, 'android');
+  assert.equal(await other.choose(false), true);
+  assert.equal(other.pages.get('note2').title, 'Keep for retry');
+});
+
+test('Google Drive rejects a stale commit and retries with the other phone’s newer revision intact', async () => {
+  const cloud = googleCloud(), android = googlePhone(cloud, 'android', { pages: [page('note1', 'Original')] });
+  const ios = googlePhone(cloud, 'ios');
+  await android.choose(true);
+  await ios.choose(false);
+  android.pages.set('note1', page('note1', 'Earlier edit', 30000));
+  android.pages.set('note2', page('note2', 'Only on Android'));
+  ios.pages.set('note1', page('note1', 'Newest edit', 40000));
+  cloud.beforeCommit = async () => {
+    cloud.beforeCommit = null;
+    assert.equal(await ios.sync.now(), true);
+  };
+  assert.equal(await android.sync.now(), false);
+  assert.match(android.sync.lastError, /412/);
+  assert.equal(cloud.version, 2);
+  assert.equal(cloud.uploads.size, 0);
+  assert.equal(await android.sync.now(), true);
+  assert.equal(android.pages.get('note1').title, 'Newest edit');
+  assert.equal(await ios.sync.now(), true);
+  assert.equal(ios.pages.get('note1').title, 'Newest edit');
+  assert.equal(ios.pages.get('note2').title, 'Only on Android');
+});
+
+test('Google Drive rejects truncated files and missing photo bytes before mutating local data or overwriting the cloud', async () => {
+  const cloud = googleCloud(), android = googlePhone(cloud, 'android', phoneNotebook());
+  await android.choose(true);
+  const original = JSON.parse(cloud.bytes);
+  original.files = original.files.filter(([, name]) => name !== 'photo1.png');
+  android.pages.set('note2', page('note2', 'Unsynced'));
+  for (const corrupt of ['{"format":', JSON.stringify(original)]) {
+    cloud.bytes = Buffer.from(corrupt);
+    const version = ++cloud.version;
+    const ios = googlePhone(cloud, 'ios', { pages: [page('mine1', 'Keep me')] });
+    await assert.rejects(ios.choose(false), /incomplete or invalid/);
+    assert.equal(ios.sync.dir, null);
+    assert.equal(ios.pages.get('mine1').title, 'Keep me');
+    assert.deepEqual(ios.mutations, []);
+    assert.equal(await android.sync.now(), false);
+    assert.match(android.sync.lastError, /incomplete or invalid/);
+    assert.deepEqual(android.mutations, []);
+    assert.equal(android.pages.get('note2').title, 'Unsynced');
+    assert.equal(await android.images.get('photo1').blob.text(), 'original-photo');
+    assert.equal(cloud.version, version);
+  }
 });
 
 test('creating a direct named notebook keeps starter notes and avoids nested notebook folders', async () => {

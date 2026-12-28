@@ -21,6 +21,7 @@ test('iPhone assets contain only app code, licenses, and the current version', t
   assert.equal(result.version, version);
   assert.ok(result.files.includes('ios.js'));
   assert.ok(result.files.includes('app/js/mobile.js'));
+  assert.ok(result.files.includes('app/js/google-drive.js'));
   assert.ok(!result.files.some(name => /notebook|backup|native|\.exe$|\.zip$|\.keystore$/i.test(name) && !/awake-native|update-native/.test(name)));
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'asset-manifest.json')));
   for (const [name, hash] of Object.entries(manifest.files)) {
@@ -36,6 +37,7 @@ test('iPhone entry uses external scripts with the mobile bridge before app boot'
   const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
   assert.doesNotMatch(html, /<script\s*>/);
   assert.ok(html.indexOf('ios.js') < html.indexOf('app/js/mobile.js'));
+  assert.ok(html.indexOf('app/js/google-drive.js') > 0 && html.indexOf('app/js/google-drive.js') < html.indexOf('app/js/mobile.js'));
   assert.ok(html.indexOf('app/js/mobile.js') < html.indexOf('app/js/main.js'));
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /app\/css\/mobile\.css/);

@@ -34,6 +34,7 @@
     return btoa(binary);
   };
   const from64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  const google = ZN.createGoogleDrive && ZN.createGoogleDrive({ request, platform, bytes64, from64, CHUNK, MAX_FILE });
   const filename = name => {
     if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[\\/\u0000-\u001f]/.test(name)) throw new TypeError('Invalid folder or file name.');
     return name;
@@ -127,6 +128,7 @@
       (platform === 'android' && value.androidHandle === true && !value.platform));
   }
   function restoreHandle(value) {
+    if (value && value.googleDrive) return google ? google.restore(value) : null;
     if (!isHandle(value) || typeof value.treeId !== 'string' || !Array.isArray(value.path) || !['directory', 'file'].includes(value.kind)) return null;
     value.path.forEach(filename);
     return new MobileHandle(value);
@@ -298,9 +300,16 @@
   }
   function sourcePanel() {
     const path = h('p.source-folder-value'), status = h('p.set-note', { role: 'status' });
-    const panel = h('div.set-group', h('b', 'OneDrive notebook location'), path,
-      h('p.set-note', 'On your PC, open the same folder inside OneDrive. Sync the PC and wait for OneDrive before syncing this phone. Work on one device at a time.'), status);
-    const paint = () => { path.textContent = sourceInfo().notebookPath; status.textContent = ZN.sync.dir ? ZN.sync.statusText() : 'Create a notebook in OneDrive or open an existing one to connect this phone.'; };
+    const help = h('p.set-note');
+    const panel = h('div.set-group', h('b', 'Notebook location'), path, status, help);
+    const paint = () => {
+      const dir = ZN.sync.dir;
+      path.textContent = sourceInfo().notebookPath;
+      status.textContent = dir ? ZN.sync.statusText() : 'Create or open a cloud notebook to sync this phone.';
+      help.textContent = !dir ? '' : dir.googleDrive ?
+        'Use the same Google account on both phones. Sync before switching devices. If both change the same page, the newer page wins.' :
+        'On your PC, open the same folder inside OneDrive. Sync the PC and wait for OneDrive before syncing this phone. Work on one device at a time.';
+    };
     paint(); const off = ZN.store.on('sync', () => { if (panel.isConnected) paint(); else off(); });
     return panel;
   }
@@ -308,19 +317,47 @@
     let dialog;
     const status = h('p.set-note', { role: 'status' });
     const run = fn => async e => {
-      e.currentTarget.disabled = true;
-      try { await fn(); } catch (error) { if (error.name !== 'AbortError') status.textContent = failText(error); }
-      finally { if (e.target.isConnected) e.target.disabled = false; }
+      const button = e.currentTarget;
+      button.disabled = true; status.textContent = '';
+      try { await fn(); } catch (error) { status.textContent = error.name === 'AbortError' ? '' : failText(error); }
+      finally { button.disabled = false; }
     };
-    dialog = ZN.ui.modal({ title: 'OneDrive & this phone', width: 560, body: [sourcePanel(),
+    const openGoogle = create => run(async () => {
+      try {
+        if (await google.choose(create, message => { status.textContent = message; })) dialog.close();
+        else status.textContent = '';
+      } finally { checkAccount(); }
+    });
+    const disconnectGoogle = google && h('button.btn.quiet', { type: 'button', onclick: run(async () => {
+      if (!await ZN.ui.confirm('Stop Google Drive sync and sign out? Copies on this phone and in Drive will stay where they are.', { title: 'Disconnect Google Drive?', ok: 'Disconnect' })) return;
+      if (ZN.sync.dir?.googleDrive) await ZN.sync.unlink();
+      await google.signOut(); dialog.close();
+    }) }, 'Disconnect Google Drive');
+    function checkAccount() {
+      if (!google) return;
+      disconnectGoogle.hidden = !ZN.sync.dir?.googleDrive;
+      google.status().then(s => { disconnectGoogle.hidden = !s.connected && !ZN.sync.dir?.googleDrive; }).catch(() => {});
+    }
+    checkAccount();
+    dialog = ZN.ui.modal({ title: 'Cloud sync', className: 'cloud-dialog', width: 560, body: [sourcePanel(),
       h('div.set-actions',
-        h('button.btn.primary', { type: 'button', onclick: run(async () => { status.textContent = 'Choose where to save this phone’s notebook…'; if (await createNotebook(text => { status.textContent = text; })) dialog.close(); }) }, 'Create notebook in OneDrive'),
-        h('button.btn.primary', { type: 'button', onclick: run(async () => { if (await ZN.sync.openExisting()) dialog.close(); }) }, 'Open existing notebook…'),
-        h('button.btn', { type: 'button', disabled: !ZN.sync.dir, onclick: run(() => ZN.sync.now()) }, 'Sync now'),
-        h('button.btn', { type: 'button', onclick: run(() => request('app.copyText', { text: sourceInfo().notebookPath })) }, 'Copy location')),
+        h('button.btn.primary', { type: 'button', disabled: !ZN.sync.dir, onclick: run(async () => { if (!await ZN.sync.now()) status.textContent = ZN.sync.statusText(); }) }, 'Sync now'),
+        h('button.btn', { type: 'button', disabled: !ZN.sync.dir, onclick: run(() => request('app.copyText', { text: sourceInfo().notebookPath })) }, 'Copy location')),
+      status,
+      google ? h('div.set-group.cloud-provider', h('b', 'Google Drive'),
+        h('p.set-note', 'Sync between iPhone and Android using one Z Note file in My Drive.'),
+        h('div.set-actions',
+          h('button.btn.primary', { type: 'button', onclick: openGoogle(true) }, 'Create in Google Drive'),
+          h('button.btn', { type: 'button', onclick: openGoogle(false) }, 'Open from Google Drive')), disconnectGoogle) : null,
+      h('div.set-group.cloud-provider', h('b', 'OneDrive'),
+      h('p.set-note', 'Connect to a notebook folder shared with Z Note on your PC.'),
+      h('div.set-actions',
+        h('button.btn', { type: 'button', onclick: run(async () => { status.textContent = 'Choose where to save this phone’s notebook…'; if (await createNotebook(text => { status.textContent = text; })) dialog.close(); }) }, 'Create notebook in OneDrive'),
+        h('button.btn', { type: 'button', onclick: run(async () => { if (await ZN.sync.openExisting()) dialog.close(); }) }, 'Open existing notebook…')),
       h('button.btn.quiet', { type: 'button', onclick: run(async () => {
-        await ZN.sync.unlink(); await request('drive.signOut'); status.textContent = 'Signed out. Your notes remain on this phone.';
-      }) }, 'Disconnect OneDrive'), status], buttons: [{ label: 'Done', primary: true }] });
+        if (ZN.sync.dir && !ZN.sync.dir.googleDrive) await ZN.sync.unlink();
+        await request('drive.signOut'); dialog.close();
+      }) }, 'Disconnect OneDrive'))], buttons: [{ label: 'Done', primary: true }] });
   }
   function installSourceUI() {
     let control;
@@ -333,7 +370,7 @@
       pathPanel: sourcePanel, open: sourceDialog,
       button: () => {
         if (!control) control = h('button.source-folder', { type: 'button', onclick: sourceDialog }, ZN.icon('folder', 16),
-          h('span.source-folder-text', h('span.source-folder-label', 'Source folder'), h('span.source-folder-value', sourceInfo().notebookPath)));
+          h('span.source-folder-text', h('span.source-folder-label', 'Cloud sync'), h('span.source-folder-value', sourceInfo().notebookPath)));
         return control;
       }
     };
@@ -343,15 +380,22 @@
       if (ZN.sync.dir || await ZN.db.get('meta', platform + 'Setup')) return;
       let dialog;
       const status = h('p.set-note', { role: 'status' });
-      dialog = ZN.ui.modal({ title: 'Welcome to Z Note for ' + platformName, width: 540, body: [
-        h('p.modal-text', 'Start a notebook on this phone, create one in OneDrive, or open a notebook you already use on another device.'),
-        h('p.set-note', 'Before opening a PC notebook, sync it on the PC and wait for OneDrive to finish uploading.'), status
+      dialog = ZN.ui.modal({ title: 'Welcome to Z Note for ' + platformName, className: 'cloud-welcome', width: 540, body: [
+        h('p.modal-text', 'Keep notes on this phone or sync across devices.'),
+        h('p.set-note', 'Use Google Drive between phones, or OneDrive to connect a PC notebook. You can change this later in Cloud sync.'), status
       ], buttons: [
-        { label: 'Create notebook in OneDrive', primary: true, onClick: () => {
+        ...(google ? [true, false].map(create => ({ label: create ? 'Create in Google Drive' : 'Open from Google Drive', primary: create, onClick: () => {
+          google.choose(create, text => { status.textContent = text; }).then(async ok => {
+            status.textContent = '';
+            if (ok) { await ZN.db.put('meta', true, platform + 'Setup'); dialog.close(); }
+          }).catch(error => { status.textContent = error.name === 'AbortError' ? '' : failText(error); });
+          return false;
+        } })) : []),
+        { label: 'Create notebook in OneDrive', onClick: () => {
           createNotebook(text => { status.textContent = text; }).then(async ok => { if (ok) { await ZN.db.put('meta', true, platform + 'Setup'); dialog.close(); } })
             .catch(error => { if (error.name !== 'AbortError') status.textContent = failText(error); }); return false;
         } },
-        { label: 'Open OneDrive notebook', primary: true, onClick: () => {
+        { label: 'Open OneDrive notebook', onClick: () => {
           ZN.sync.openExisting().then(async ok => { if (ok) { await ZN.db.put('meta', true, platform + 'Setup'); dialog.close(); } })
             .catch(error => { if (error.name !== 'AbortError') status.textContent = failText(error); }); return false;
         } },
@@ -369,7 +413,7 @@
     };
     installSourceUI(); installSetup(); ZN.awake = null;
     ZN.sync.pane = () => h('div.set-group', sourcePanel(),
-      h('button.btn', { type: 'button', onclick: sourceDialog }, 'Manage OneDrive connection'),
+      h('button.btn', { type: 'button', onclick: sourceDialog }, 'Manage cloud sync'),
       h('p.set-note', 'Changes sync while Z Note is open. If the same page is edited on two devices before syncing, the newer page wins. Sync before switching devices.'));
     const playStore = platform === 'android' && ZN.android.distribution === 'google-play';
     const updatePane = () => h('div.settings',

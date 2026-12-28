@@ -7,7 +7,7 @@ const path = require('node:path');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 
-test('native OneDrive diagnostics and fresh-folder policy pass executable Swift tests', {
+test('native OneDrive sign-in, diagnostics and fresh-folder policy pass executable Swift tests', {
   skip: process.platform !== 'darwin' ? 'Requires the macOS Swift toolchain; runs in iOS preview validation.' : false,
   timeout: 120000
 }, t => {
@@ -25,6 +25,6 @@ test('native OneDrive diagnostics and fresh-folder policy pass executable Swift 
   assert.equal(compile.status, 0, compile.error?.message || compile.stderr || compile.stdout);
   const result = cp.spawnSync(executable, [], { encoding: 'utf8', timeout: 15000 });
   assert.equal(result.status, 0, result.error?.message || result.stderr || result.stdout);
-  assert.match(result.stdout, /11 scenario groups passed/);
+  assert.match(result.stdout, /15 scenario groups passed/);
   t.diagnostic(result.stdout.trim());
 });

@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
-const version = '2.8.0-preview.4';
+const version = '2.8.0-preview.5';
 const webFiles = [
-  'app/js/util.js', 'app/js/mobile.js', 'app/js/version.js', 'app/js/icons.js', 'app/js/db.js',
+  'app/js/util.js', 'app/js/google-drive.js', 'app/js/mobile.js', 'app/js/version.js', 'app/js/icons.js', 'app/js/db.js',
   'app/js/store.js', 'app/js/ui.js', 'app/js/awake-native.js', 'app/js/awake.js',
   'app/js/templates.js', 'app/js/shell.js', 'app/js/home.js', 'app/js/note.js',
   'app/js/todo.js', 'app/js/board.js', 'app/js/snip.js', 'app/js/search.js',
@@ -39,7 +39,7 @@ function stage(output) {
   html = html.replace(inline[0][0], '<script src="style-init.js"></script>');
   const anchor = '<script src="app/js/util.js"></script>';
   if (html.split(anchor).length !== 2) throw new Error('The mobile bridge insertion point is missing or ambiguous.');
-  html = html.replace(anchor, anchor + '\n<script src="ios.js"></script>\n<script src="app/js/mobile.js"></script>');
+  html = html.replace(anchor, anchor + '\n<script src="ios.js"></script>\n<script src="app/js/google-drive.js"></script>\n<script src="app/js/mobile.js"></script>');
   html = html.replace('</head>', '<link rel="stylesheet" href="app/css/mobile.css">\n</head>');
   html = html.replace('width=device-width, initial-scale=1', 'width=device-width, initial-scale=1, viewport-fit=cover');
   files.set('index.html', Buffer.from(html));
