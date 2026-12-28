@@ -89,6 +89,71 @@ function harness(platform, options = {}) {
   return { window, document, ZN, calls, modals, confirms, uploads, timers, meta, active, click, poll, get statusReads() { return statusReads; } };
 }
 
+const pcButton = 'Open PC folder in Google Drive';
+test('iPhone asks for optional folder access independently of the existing file grant', async () => {
+  let pending = false, connected = false, selected = '';
+  const h = harness('ios', { google(method, args) {
+    if (method === 'google.status') return { connected: true, folderConnected: connected, folderAuthPending: pending, folderTreeId: selected };
+    if (method === 'google.folder.signIn') { pending = true; return { pending }; }
+    if (method === 'google.folder.find') return { treeId: 'notebook-1' };
+    if (method === 'google.folder.select') { selected = args.treeId; return { selected: true }; }
+    throw new Error(method);
+  } });
+  h.ZN.sync.attach = async (dir, options) => {
+    assert.equal(options.existing, true);
+    assert.equal(dir.googleFolder, true);
+    assert.equal(await dir.queryPermission(), 'granted');
+    h.ZN.sync.dir = dir; h.ZN.sync.direct = true;
+    return true;
+  };
+  h.ZN.sourceFolder.open();
+  const opening = h.click(button(h.active(), pcButton)); await settle();
+  assert.match(textOf(h.active().el), /delete all your Drive files/);
+  assert.ok(h.calls.every(c => c.method === 'google.status'));
+  await h.click(button(h.active(), 'Sign in with Google'));
+  assert.equal(selected, '');
+  connected = true; pending = false;
+  h.window.emit('focus'); await opening;
+  assert.equal(selected, 'notebook-1');
+  assert.match(h.confirms[0], /Changes and deletions/);
+  assert.equal(h.ZN.sourceFolder.info().notebookPath, 'Google Drive / My Drive / Z Note notebook');
+  assert.equal(h.uploads.length, 0);
+  assert.equal(h.calls.some(c => /google\.(?:list|signIn|write)/.test(c.method)), false);
+  assert.equal(h.ZN.mobile.restoreHandle({ ...h.ZN.sync.dir, treeId: '../invalid' }), null);
+  assert.equal(h.ZN.mobile.restoreHandle({ ...h.ZN.sync.dir, googleDrive: true }), null);
+});
+
+test('closing the iPhone folder sign-in or declining the folder preserves the current sync location', async () => {
+  let signed = false;
+  const h = harness('ios', { confirm: false, google(method) {
+    if (method === 'google.status') return { connected: true, folderConnected: signed };
+    if (method === 'google.folder.find') return { treeId: 'notebook-1' };
+    return {};
+  } });
+  const original = h.ZN.sync.dir = { googleDrive: true, name: 'Keep', displayPath: 'Google Drive / Keep' };
+  h.ZN.sourceFolder.open();
+  const opening = h.click(button(h.active(), pcButton)); await settle();
+  h.active().close(); await opening;
+  assert.equal(h.calls.filter(c => c.method === 'google.folder.cancelSignIn').length, 1);
+  signed = true;
+  await h.click(button(h.active(), pcButton));
+  assert.equal(h.calls.some(c => c.method === 'google.folder.select' || c.method === 'google.signOut'), false);
+  assert.equal(h.ZN.sync.dir, original);
+  assert.equal(h.uploads.length, 0);
+});
+
+test('iPhone offers the folder on first launch while Android keeps its existing limited scope', async () => {
+  for (const platform of ['ios', 'android']) {
+    const h = harness(platform, { google: () => ({}) });
+    await h.ZN.setup.init();
+    assert.equal(!!button(h.active(), pcButton), platform === 'ios');
+    h.active().close();
+    h.ZN.sourceFolder.open();
+    assert.equal(!!button(h.active(), pcButton), platform === 'ios');
+    assert.ok(h.calls.every(c => c.method === 'google.status'));
+  }
+});
+
 for (const platform of ['ios', 'android']) {
   test(platform + ': Google authorization resumes on focus, confirms before upload and restores a Google handle', async () => {
     let signed = false, pending = false;
@@ -137,7 +202,24 @@ for (const platform of ['ios', 'android']) {
     assert.equal(h.uploads.length, 0);
     await h.click(button(h.active(), 'Open from Google Drive'));
     assert.match(textOf(h.active().el), /No Z Note files found/);
+    assert.match(textOf(h.active().el), /Copied PC folders/);
+    assert.match(textOf(h.active().el), /Restore from a file/);
     assert.equal(h.ZN.sync.dir, null);
+  });
+  test(platform + ': importing a PC backup uses the local picker without starting a cloud upload', async () => {
+    const h = harness(platform, { google: () => ({ connected: false }) });
+    let picks = 0;
+    h.ZN.settings = { pickBackupFile() { picks++; } };
+    h.ZN.sourceFolder.open();
+    await h.click(button(h.active(), 'Import a PC backup…'));
+    assert.equal(picks, 1);
+    assert.equal(h.uploads.length, 0);
+    assert.ok(h.calls.every(c => c.method === 'google.status'));
+    h.ZN.sync.dir = { name: 'Connected folder' };
+    await h.click(button(h.active(), 'Import a PC backup…'));
+    assert.equal(picks, 1);
+    h.ZN.sourceFolder.open();
+    assert.equal(button(h.active(), 'Import a PC backup…'), undefined);
   });
   test(platform + ': phone-first creation works even when OneDrive has no existing folders', async () => {
     const h = harness(platform); h.ZN.sourceFolder.open();

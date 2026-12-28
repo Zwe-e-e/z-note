@@ -487,5 +487,5 @@
     show(panes[tab] ? tab : 'style');
   }
 
-  ZN.settings = { open, applyStyle, setStyle, exportAll, importData, download, normalizePage, logoURL };
+  ZN.settings = { open, applyStyle, setStyle, exportAll, importData, download, pickBackupFile, normalizePage, logoURL };
 })();

@@ -60,12 +60,15 @@
   }
   const writeJSON = (dir, name, obj) => writeFile(dir, name, new Blob([JSON.stringify(obj)], { type: 'application/json' }));
   async function readJSON(dir, name) { return JSON.parse(await (await (await dir.getFileHandle(name)).getFile()).text()); }
-  async function remove(dir, name) { try { await dir.removeEntry(name); } catch (e) { /* already gone */ } }
+  async function remove(dir, name) {
+    try { await dir.removeEntry(name); }
+    catch (e) { if (dir.googleFolder) throw e; /* Legacy providers tolerate an already removed file. */ }
+  }
   async function folders(handle, direct, create) {
     handle = handle || sync.dir;
     if (direct === undefined) direct = sync.direct;
     if (create === undefined) create = true;
-    if (handle.googleDrive) await handle.snapshot();
+    if (handle.googleDrive || handle.googleFolder) await handle.snapshot();
     const root = direct ? handle : await handle.getDirectoryHandle(SUB, { create });
     return {
       pages: await root.getDirectoryHandle('pages', { create }),
@@ -75,11 +78,11 @@
   }
 
   async function locate(handle, existing) {
-    const direct = !!handle.googleDrive || handle.name === SUB;
+    const direct = !!(handle.googleDrive || handle.googleFolder) || handle.name === SUB;
     try { return { direct, folders: await folders(handle, direct, false) }; }
     catch (e) {
       if (e.name !== 'NotFoundError') throw e;
-      if (existing) throw new Error('No complete Z Note notebook was found. Choose “Z Note notebook” or the folder containing it, and wait for OneDrive to finish downloading its files.');
+      if (existing) throw new Error('No complete Z Note notebook was found. Choose “Z Note notebook” or its parent and wait for the folder service to finish downloading its files.');
       return { direct, folders: null };
     }
   }
@@ -222,7 +225,9 @@
           // apps may have newer local bytes with the same logical metadata
           // after their same-sized binary write was skipped.
           const knownSource = sameVersion && Number.isFinite(local.sourceFileModified) && Number.isFinite(local.sourceFileSize);
-          incoming = incoming || !!(knownSource && (local.sourceFileModified !== file.lastModified || local.sourceFileSize !== file.size));
+          const revisionChanged = file.znoteDriveRevision && local?.sourceDriveRevision && file.znoteDriveRevision !== local.sourceDriveRevision;
+          incoming = incoming || !!(knownSource && (revisionChanged || local.sourceFileModified !== file.lastModified || local.sourceFileSize !== file.size));
+          if (f.images.googleFolder && Number.isFinite(r.meta.size) && r.meta.size !== file.size) throw new Error('Incomplete picture');
           if (!incoming && !options.validateAll) continue;
           let blob = new Blob([await file.arrayBuffer()], { type: r.meta.mime || 'image/png' });
           if (!blob.size || (Number.isFinite(r.meta.size) && r.meta.size !== blob.size)) throw new Error('Incomplete picture');
@@ -237,6 +242,7 @@
           rec = { id, blob, mime, size: blob.size, w: +r.meta.w || 0, h: +r.meta.h || 0,
             name: String(r.meta.name || ''), kind: attachment ? 'attachment' : r.meta.kind === 'snip' ? 'snip' : 'image', created: +r.meta.created || now, mod: r.mod,
             sourceFileModified: file.lastModified, sourceFileSize: file.size };
+          if (file.znoteDriveRevision) rec.sourceDriveRevision = file.znoteDriveRevision;
         } catch (e) { throw new Error('A picture or receipt has not finished downloading, is invalid or cannot be read. Wait for the folder service to finish, then try again.'); }
         if (incoming) { images.push(rec); have.set(id, rec); }
       }
@@ -274,6 +280,9 @@
       if (S.checkpoint && !S.memoryOnly) await S.checkpoint(); else await S.flush();
       const plan = options.prepared || await preparePull(await folders());
       const { f, gone, tomb, dead, remote, rImgs } = plan;
+      // A desktop upload may have completed while the phone was downloading
+      // attachments or waiting for the user to choose how to combine copies.
+      if (sync.dir.googleFolder && !options.prepared) await sync.dir.validate();
       if (plan.replace) {
         const localPictures = S.memoryOnly ? await S.listBlobs() : await db.all('blobs');
         if (localPictures.length || !localPristine()) throw new Error('Your notes changed while the folder was opening. Open the notebook again and combine both copies to keep your edits.');
@@ -362,7 +371,7 @@
       m = ui.modal({
         title: google ? 'Combine with Google Drive?' : 'That folder already holds a notebook', width: 520,
         body: [
-          h('p.modal-text', google ? 'This Google Drive file has ' + count + (count === 1 ? ' page.' : ' pages.') + ' Combining will also upload this phone’s notes, photos, receipts and trash to that file.' :
+          h('p.modal-text', google ? 'This Google Drive ' + (google === 'folder' ? 'folder' : 'file') + ' has ' + count + (count === 1 ? ' page.' : ' pages.') + ' Combining will also upload this phone’s notes, photos, receipts and trash to ' + (google === 'folder' ? 'the PC folder.' : 'that file.') :
             'It has ' + count + (count === 1 ? ' page' : ' pages') + ', and this ' + (ZN.mobile ? 'phone' : 'PC') + ' has pages of its own too.'),
           h('p.modal-text', h('b', 'Combine both'), ' keeps pages unique to either notebook. When the same page was edited in both places, its newer copy wins. Save a backup first if both devices have edited the same pages.')
         ],
@@ -397,13 +406,15 @@
       const remote = location.folders ? await scanPages(location.folders.pages) : new Map();
       let choice = o.choice || 'merge';
       const pristine = localPristine() && !(S.memoryOnly ? await S.listBlobs() : await db.all('blobs')).length;
-      if ((remote.size || handle.googleDrive) && !o.choice) {
+      const google = handle.googleFolder ? 'folder' : handle.googleDrive;
+      if ((remote.size || google) && !o.choice) {
         if (pristine) choice = 'adopt';
-        else if (S.pages.size || handle.googleDrive) choice = await askHow(remote.size, handle.googleDrive);
+        else if (S.pages.size || google) choice = await askHow(remote.size, google);
       }
       if (!choice) return false;
       if (choice !== 'merge' && !(choice === 'adopt' && pristine)) throw new Error('Save a backup and combine the notebooks to keep this PC’s notes.');
       const prepared = location.folders ? await preparePull(location.folders, { replace: choice === 'adopt', validateAll: true }) : null;
+      if (handle.googleFolder) await handle.validate();
       if (paused) throw new Error('An app update is in progress. Try connecting the notebook again when it finishes.');
       // Persist the exact selection and layout together. Existing parent-folder
       // handles remain readable through the legacy syncDir fallback on startup.
@@ -586,6 +597,7 @@
       S.pages.forEach(p => mark('p:' + p.id, modOf(p)));
       (await S.listBlobs()).forEach(b => mark('i:' + b.id, modOf(b)));
       const known = Object.assign({}, S.settings.tomb);
+      if (handle.googleFolder) await handle.validate();
       await S.wipeLocal();
       S.settings.tomb = Object.assign(known, marks);
       S.saveSettings();
@@ -635,7 +647,7 @@
   function showBanner() {
     const top = document.getElementById('topbar');
     if (banner || !top || !sync.dir) return;
-    if (sync.dir.googleDrive) {
+    if (sync.dir.googleDrive || sync.dir.googleFolder) {
       banner = h('div.banner.sync-access-banner', ZN.icon('folder', 16),
         h('span', 'Sign in to Google Drive to resume sync with “' + sync.dir.name + '”.'),
         h('button.btn.sm', { type: 'button', onclick: () => sync.unlock() }, 'Sign in'),

@@ -15,7 +15,7 @@ test('iOS registers both Drive clients and uses the Google iOS callback from the
   assert.ok(plist.includes('<string>' + id.split('.').reverse().join('.') + '</string>'));
   assert.ok(plist.includes('<string>io.github.zweeee.znote.ios</string>'));
   const project = source('../ZNote.xcodeproj/project.pbxproj');
-  for (const filename of ['GoogleDriveClient.swift', 'GoogleDriveSafety.swift', 'OneDriveClient.swift']) {
+  for (const filename of ['GoogleDriveClient.swift', 'GoogleDriveSafety.swift', 'GoogleFolderSafety.swift', 'OneDriveClient.swift']) {
     assert.ok(project.includes(filename + ' in Sources'));
     assert.ok(project.includes('path = ' + filename + ';'));
   }
@@ -25,7 +25,11 @@ test('iOS registers both Drive clients and uses the Google iOS callback from the
   assert.ok(controller.includes('google?.resetEditor()'));
   assert.ok(controller.includes('drive.handle(method: method, args: args)'));
   const swift = source('GoogleDriveClient.swift') + source('GoogleDriveSafety.swift');
-  assert.deepEqual(swift.match(/https:\/\/www\.googleapis\.com\/auth\/[\w.-]+/g), ['https://www.googleapis.com/auth/drive.file']);
+  assert.deepEqual(swift.match(/https:\/\/www\.googleapis\.com\/auth\/[\w.-]+/g),
+    ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/drive']);
+  assert.ok(swift.includes('"scope": folderMode ? Safety.folderScope : Safety.scope'));
+  assert.ok(swift.includes('folderMode ? "pc-folder-v1" : "account-v1"'));
+  assert.ok(swift.includes('if folderMode { return try await handleFolder(method, args) }'));
   assert.doesNotMatch(swift, /client_secret|print\(|NSLog\(/);
 });
 

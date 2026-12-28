@@ -987,3 +987,307 @@ test('preflight keeps new local deletions while allowing old deletion records to
   assert.equal(h.S.settings.tomb['p:note1'], deletedAt);
   assert.equal(h.pages.has('note1'), false);
 });
+
+// The PC uses the existing directory handles. The iPhone sees those same
+// in-memory files only through the native Google Drive folder protocol.
+const pcFolderLocation = {
+  googleFolder: true, platform: 'ios', treeId: 'root1234', mobileHandle: true,
+  kind: 'directory', name: 'Z Note notebook', displayPath: 'Google Drive / My Drive / Z Note notebook'
+};
+function openPCFolder(phone) {
+  const handle = phone.ZN.mobile.restoreHandle({ ...pcFolderLocation });
+  assert.equal(handle?.googleFolder, true);
+  return phone.sync.attach(handle, { existing: true });
+}
+
+function googlePCFolder(root) {
+  const cloud = { uploads: new Map(), reads: [], writes: [], validations: 0 };
+  let scanId, serial = 0;
+  // Deliberately hold modifiedTime constant. A same-size edit must be
+  // detected by Drive version even if a desktop client preserves the date.
+  const entry = async file => ({
+    id: 'file-' + file.name.replace('.', '-'), name: file.name, size: (await file.getFile()).size,
+    version: String(file.modified), modifiedTime: '2026-01-01T00:00:00.000Z'
+  });
+  cloud.request = async (method, args = {}) => {
+    if (method === 'google.status') return { folderConnected: true };
+    if (method === 'google.folder.scan') {
+      assert.equal(args.treeId, pcFolderLocation.treeId);
+      scanId = 'scan-' + ++serial;
+      const scan = { scanId };
+      for (const section of ['pages', 'images', 'deleted']) {
+        scan[section] = await Promise.all(Array.from(root.children.get(section).children.values(), entry));
+      }
+      if (cloud.alterScan) cloud.alterScan(scan);
+      return scan;
+    }
+    const upload = cloud.uploads.get(args.writeId);
+    const target = upload || args;
+    assert.equal(target.treeId, pcFolderLocation.treeId);
+    assert.equal(target.scanId, scanId);
+    const dir = root.children.get(target.section), name = target.name;
+    switch (method) {
+      case 'google.folder.read': {
+        const file = await dir.children.get(name).getFile();
+        const bytes = Buffer.from(await file.arrayBuffer());
+        assert.ok(args.length > 0 && args.length <= 196608 && args.offset + args.length <= bytes.length);
+        cloud.reads.push(name);
+        const end = args.offset + args.length - (cloud.truncate === name ? 1 : 0);
+        return { base64: bytes.subarray(args.offset, end).toString('base64') };
+      }
+      case 'google.folder.validate':
+        cloud.validations++;
+        if (cloud.conflict) throw new Error('Folder changed during download');
+        return { valid: true };
+      case 'google.folder.writeBegin': {
+        const writeId = 'write-' + ++serial;
+        cloud.uploads.set(writeId, { ...args, bytes: Buffer.alloc(0) });
+        return { writeId };
+      }
+      case 'google.folder.writeChunk':
+        assert.equal(args.offset, upload.bytes.length);
+        if (cloud.interrupt && args.offset) throw new Error('Upload interrupted');
+        upload.bytes = Buffer.concat([upload.bytes, Buffer.from(args.base64, 'base64')]);
+        return {};
+      case 'google.folder.writeCommit': {
+        assert.equal(upload.bytes.length, upload.size);
+        if (cloud.beforeCommit) await cloud.beforeCommit(name);
+        const file = new FileHandle(name, upload.bytes);
+        dir.children.set(name, file);
+        cloud.writes.push(name);
+        cloud.uploads.delete(args.writeId);
+        return entry(file);
+      }
+      case 'google.folder.writeAbort':
+        cloud.uploads.delete(args.writeId);
+        return {};
+      case 'google.folder.trash':
+        if (cloud.trashConflict) throw new Error('Folder changed before trash');
+        await dir.removeEntry(name);
+        cloud.writes.push(name);
+        return {};
+      default: assert.fail('Unexpected native request ' + method);
+    }
+  };
+  return cloud;
+}
+
+test('iPhone Google Drive folder sync round-trips a PC notebook, photos, receipts and deletions across restart', async () => {
+  const root = new Dir('Z Note notebook'), cloud = googlePCFolder(root);
+  const photo = Buffer.alloc(196609, 0xff);
+  const data = phoneNotebook(photo), pc = harness(data), phone = googlePhone(cloud, 'ios');
+  pc.ZN.budget = phone.ZN.budget;
+  pc.S.attachmentInfo = phone.S.attachmentInfo;
+  assert.equal(await pc.sync.createNotebook(root), true);
+  assert.equal(await openPCFolder(phone), true);
+  assert.equal(phone.sync.direct, true);
+  assert.equal(phone.meta.get('syncLocation').handle.treeId, pcFolderLocation.treeId);
+  assert.equal(phone.pages.get('note1').content.blocks[0].html, data.pages[1].content.blocks[0].html);
+  assert.equal(phone.pages.get('board1').content.items[1].src, 'photo1');
+  assert.equal(phone.pages.get('budget1').content.expenses[0].attachments[0], 'receipt1');
+  assert.equal(await phone.images.get('receipt1').blob.text(), '%PDF-synthetic-receipt');
+  assert.equal(phone.images.get('receipt1').name, 'Hotel.pdf');
+  assert.deepEqual(Buffer.from(await phone.images.get('photo1').blob.arrayBuffer()), photo);
+  assert.equal(cloud.reads.filter(name => name === 'photo1.png').length, 2);
+  assert.ok(cloud.validations > 0);
+  cloud.reads.length = 0;
+  assert.equal(await phone.sync.now(), true);
+  assert.deepEqual(cloud.reads, [], 'unchanged files should reuse the scanned versions');
+  assert.deepEqual(cloud.writes, []);
+
+  pc.pages.set('note1', { ...pc.pages.get('note1'), title: 'PC revised', mod: 30000 });
+  assert.equal(await pc.sync.now(), true);
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(phone.pages.get('note1').title, 'PC revised');
+  assert.deepEqual(cloud.reads, ['note1.json']);
+
+  photo[photo.length - 1] = 0;
+  phone.images.set('photo1', { ...phone.images.get('photo1'), blob: new Blob([photo]), mod: 31000 });
+  phone.images.set('receipt1', { ...phone.images.get('receipt1'), blob: new Blob(['%PDF-iPhone']), mod: 32000 });
+  phone.pages.set('note1', { ...phone.pages.get('note1'), title: 'iPhone edit', mod: 40000 });
+  phone.pages.delete('board1');
+  const removed = phone.S.settings.tomb['p:board1'] = Date.now();
+  assert.equal(await phone.sync.now(), true);
+  assert.ok(cloud.writes.includes('photo1.png'));
+  assert.ok(cloud.writes.indexOf('photo1.png') < cloud.writes.indexOf('note1.json'));
+  assert.ok(cloud.writes.includes('p_board1_' + removed + '.del'));
+  assert.equal(root.children.get('pages').children.has('board1.json'), false);
+  assert.equal(await pc.sync.now(), true);
+  assert.equal(pc.pages.get('note1').title, 'iPhone edit');
+  assert.equal(pc.pages.has('board1'), false);
+  assert.deepEqual(Buffer.from(await pc.images.get('photo1').blob.arrayBuffer()), photo);
+  assert.equal(pc.images.get('photo1').mod, 31000);
+  assert.equal(await pc.images.get('receipt1').blob.text(), '%PDF-iPhone');
+
+  pc.pages.set('note2', page('note2', 'After restart'));
+  pc.images.delete('photo1');
+  pc.S.settings.tomb['i:photo1'] = Date.now();
+  assert.equal(await pc.sync.now(), true);
+  const reopened = googlePhone(cloud, 'ios', {
+    pages: [...phone.pages.values()], images: [...phone.images.values()], meta: structuredClone(phone.meta)
+  });
+  await reopened.sync.init();
+  await reopened.sync.idle();
+  assert.equal(reopened.sync.state, 'ready');
+  assert.equal(reopened.sync.dir.googleFolder, true);
+  assert.equal(reopened.sync.dir.displayPath, pcFolderLocation.displayPath);
+  assert.equal(reopened.pages.get('note2').title, 'After restart');
+  assert.equal(reopened.images.has('photo1'), false);
+  assert.equal(reopened.S.settings.tomb['p:board1'], removed);
+  assert.equal(await reopened.images.get('receipt1').blob.text(), '%PDF-iPhone');
+});
+
+test('iPhone Google Drive folder cancellation leaves the previous sync connection and both copies intact', async () => {
+  const old = await notebook(new Dir('Old'), [page('mine1', 'Keep me')]);
+  const root = await notebook(new Dir('My Drive'), [page('note1', 'Shared')]);
+  const cloud = googlePCFolder(root), phone = googlePhone(cloud, 'ios', { choice: 'Cancel' });
+  assert.equal(await phone.sync.attach(old, { existing: true }), true);
+  phone.mutations.length = 0;
+  assert.equal(await openPCFolder(phone), false);
+  assert.equal(phone.sync.dir, old);
+  assert.equal(phone.meta.get('syncLocation').handle, old);
+  assert.equal(phone.pages.get('mine1').title, 'Keep me');
+  assert.equal(phone.pages.has('note1'), false);
+  assert.deepEqual(phone.mutations, []);
+  assert.deepEqual(cloud.writes, []);
+});
+
+test('iPhone Google Drive folder rejects incomplete, ambiguous or changing snapshots before replacing starter data', async () => {
+  const root = await notebook(new Dir('My Drive'), illustratedPages());
+  const images = await picture(root, 'photo1', 'photo');
+  for (const fault of [
+    { truncate: 'photo1.png' },
+    { alterScan: scan => { delete scan.deleted; } },
+    { alterScan: scan => { scan.images = scan.images.filter(file => file.name !== 'photo1.png'); } },
+    { alterScan: scan => { scan.images[0].id = scan.pages[0].id; } },
+    { alterScan: scan => { scan.pages.push({ ...scan.pages[0], id: 'second-copy' }); } },
+    { conflict: true }
+  ]) {
+    const cloud = Object.assign(googlePCFolder(root), fault);
+    const phone = googlePhone(cloud, 'ios', { pages: [page('seed1', 'Keep starter', 1000)], seedAt: 1000 });
+    await assert.rejects(openPCFolder(phone), fault.conflict ? /Folder changed/ : /incomplete|invalid|picture|duplicate/i);
+    assert.deepEqual([...phone.pages.keys()], ['seed1']);
+    assert.equal(phone.images.size, 0);
+    assert.deepEqual(phone.mutations, []);
+    assert.equal(phone.sync.dir, null);
+    assert.equal(phone.meta.get('syncLocation')?.handle ?? null, null);
+    assert.deepEqual(cloud.writes, []);
+    assert.equal(images.children.has('photo1.png'), true);
+  }
+});
+
+test('iPhone Google Drive folder revalidates ongoing sync before applying remote changes or uploading local edits', async () => {
+  const root = await notebook(new Dir('My Drive'), [page('note1', 'Original')]);
+  const cloud = googlePCFolder(root), phone = googlePhone(cloud, 'ios');
+  await openPCFolder(phone);
+  phone.mutations.length = 0;
+  phone.pages.set('mine1', page('mine1', 'Pending upload'));
+  const incoming = page('note1', 'Remote edit', 30000);
+  root.children.get('pages').children.set('note1.json', new FileHandle('note1.json', JSON.stringify(incoming)));
+  cloud.conflict = true;
+  assert.equal(await phone.sync.now(), false);
+  assert.match(phone.sync.lastError, /Folder changed/);
+  assert.equal(phone.pages.get('note1').title, 'Original');
+  assert.equal(phone.pages.get('mine1').title, 'Pending upload');
+  assert.deepEqual(phone.mutations, []);
+  assert.deepEqual(cloud.writes, []);
+  cloud.conflict = false;
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(phone.pages.get('note1').title, 'Remote edit');
+  assert.equal((await diskPage(root, 'mine1')).title, 'Pending upload');
+});
+
+test('iPhone Google Drive folder aborts interrupted photo uploads and retries without publishing a dangling page', async () => {
+  const root = await notebook(new Dir('My Drive'), [page('other1', 'PC page')]);
+  const cloud = googlePCFolder(root), phone = googlePhone(cloud, 'ios', phoneNotebook(Buffer.alloc(196609, 123)));
+  await openPCFolder(phone);
+  cloud.interrupt = true;
+  assert.equal(await phone.sync.now(), false);
+  assert.match(phone.sync.lastError, /Upload interrupted/);
+  assert.equal(cloud.uploads.size, 0);
+  assert.deepEqual(cloud.writes, []);
+  assert.equal(phone.images.get('photo1').blob.size, 196609);
+  assert.equal(phone.pages.get('note1').title, 'Saved note');
+  cloud.interrupt = false;
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(root.children.get('images').children.get('photo1.png').data.length, 196609);
+  assert.equal((await diskPage(root, 'note1')).content.blocks[1].src, 'photo1');
+  assert.ok(cloud.writes.includes('photo1.json'));
+  assert.ok(cloud.writes.indexOf('photo1.json') < cloud.writes.indexOf('note1.json'));
+});
+
+test('iPhone Google Drive folder surfaces write and trash conflicts and preserves newer PC revisions', async () => {
+  const root = await notebook(new Dir('My Drive'), [page('note1', 'Original')]);
+  const cloud = googlePCFolder(root), phone = googlePhone(cloud, 'ios');
+  await openPCFolder(phone);
+  phone.pages.set('note1', page('note1', 'iPhone edit', 30000));
+  cloud.beforeCommit = () => {
+    const latest = page('note1', 'Newer PC edit', 40000);
+    root.children.get('pages').children.set('note1.json', new FileHandle('note1.json', JSON.stringify(latest)));
+    throw new Error('Precondition failed (412)');
+  };
+  assert.equal(await phone.sync.now(), false);
+  assert.match(phone.sync.lastError, /412/);
+  assert.equal(cloud.uploads.size, 0);
+  assert.equal((await diskPage(root, 'note1')).title, 'Newer PC edit');
+  assert.equal(phone.pages.get('note1').title, 'iPhone edit');
+  cloud.beforeCommit = null;
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(phone.pages.get('note1').title, 'Newer PC edit');
+
+  phone.pages.delete('note1');
+  phone.S.settings.tomb['p:note1'] = Date.now();
+  cloud.trashConflict = true;
+  assert.equal(await phone.sync.now(), false);
+  assert.match(phone.sync.lastError, /Folder changed before trash/);
+  assert.equal((await diskPage(root, 'note1')).title, 'Newer PC edit');
+  cloud.trashConflict = false;
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(root.children.get('pages').children.has('note1.json'), false);
+});
+
+test('iPhone Google Drive folder refreshes late photo bytes when only the binary Drive version changes', async () => {
+  const root = await notebook(new Dir('My Drive'), illustratedPages());
+  const dir = await picture(root, 'photo1', 'AAAA');
+  const cloud = googlePCFolder(root), phone = googlePhone(cloud, 'ios');
+  await openPCFolder(phone);
+  const info = JSON.parse(dir.children.get('photo1.json').data);
+  // Even with cached JSON and bytes, an incomplete scan must stop the sync.
+  cloud.alterScan = scan => { scan.images = scan.images.filter(file => file.name !== 'photo1.png'); };
+  assert.equal(await phone.sync.now(), false);
+  assert.equal(await phone.images.get('photo1').blob.text(), 'AAAA');
+  assert.deepEqual(cloud.writes, []);
+  cloud.alterScan = null;
+  dir.children.set('photo1.json', new FileHandle('photo1.json', JSON.stringify({ ...info, mod: 30000 })));
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(phone.images.get('photo1').mod, 30000);
+  assert.equal(await phone.images.get('photo1').blob.text(), 'AAAA');
+  // Drive for desktop finishes the binary later with the same date and size.
+  dir.children.set('photo1.png', new FileHandle('photo1.png', 'BBBB'));
+  assert.equal(await phone.sync.now(), true);
+  assert.equal(await phone.images.get('photo1').blob.text(), 'BBBB');
+  assert.equal(phone.images.get('photo1').mod, 30000);
+  assert.deepEqual(cloud.writes, []);
+});
+
+test('iPhone Google Drive folder retries a resized photo after its binary uploads but its metadata fails', async () => {
+  const root = await notebook(new Dir('My Drive'), illustratedPages());
+  await picture(root, 'photo1', 'AAAA');
+  const cloud = googlePCFolder(root), phone = googlePhone(cloud, 'ios');
+  await openPCFolder(phone);
+  phone.images.set('photo1', { ...phone.images.get('photo1'), blob: new Blob(['new photo']), size: 9, mod: 40000 });
+  cloud.beforeCommit = name => { if (name === 'photo1.json') throw new Error('Metadata interrupted'); };
+  assert.equal(await phone.sync.now(), false);
+  assert.match(phone.sync.lastError, /Metadata interrupted/);
+  assert.deepEqual(cloud.writes, ['photo1.png']);
+  assert.equal(cloud.uploads.size, 0);
+  assert.equal(await phone.images.get('photo1').blob.text(), 'new photo');
+  const other = googlePhone(googlePCFolder(root), 'ios');
+  await assert.rejects(openPCFolder(other), /picture|incomplete|invalid/i);
+  assert.deepEqual(other.mutations, []);
+  cloud.beforeCommit = null;
+  assert.equal(await phone.sync.now(), true, phone.sync.lastError);
+  assert.equal(await openPCFolder(other), true);
+  assert.equal(await other.images.get('photo1').blob.text(), 'new photo');
+  assert.equal(other.images.get('photo1').mod, 40000);
+});

@@ -4,6 +4,16 @@ import CoreFoundation
 /// Validation shared by the native client and the offline Swift regression tests.
 enum GoogleDriveSafety {
     static let scope = "https://www.googleapis.com/auth/drive.file"
+    static let folderScope = "https://www.googleapis.com/auth/drive"
+    static func acceptsScope(_ raw: Any?, folder: Bool) -> Bool {
+        // An omitted scope means unchanged. Never upgrade the per-file client
+        // on a refresh, even if another grant is present for the same account.
+        guard let raw else { return true }
+        guard let text = raw as? String else { return false }
+        let granted = Set(text.split(separator: " ").map(String.init))
+        if folder { return granted.contains(folderScope) && granted.isSubset(of: [scope, folderScope]) }
+        return granted == [scope]
+    }
     static let fields = "id,name,size,modifiedTime,version,trashed,appProperties"
     static let tag = ["znote": "notebook1"]
     static let maxFile = 100 * 1024 * 1024
