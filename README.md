@@ -16,7 +16,7 @@ Open **Source folder** in the sidebar or **Style & data → Sync & backup**. The
 
 ### Optional Google Drive sync
 
-Built-in Windows sign-in is limited to approved Google test accounts. Open **Z Note.exe**, click **Save on Google Drive**, sign in and confirm the file name. This mode uses per-file access and supports up to 100 MiB including encoded attachments. On a compatible iPhone test build, use **Cloud sync → Open from Google Drive** with the same account and select that file. On another PC, right-click **Source folder** and choose **Open from Google Drive**. Google Drive for desktop is optional.
+Built-in Windows sign-in is limited to approved Google test accounts. Open **Z Note.exe**, click **Save on Google Drive**, sign in and confirm the file name. This mode uses per-file access and supports up to 100 MiB including encoded attachments. On the updated iPhone or Android build, choose **Sync & backup → Open from existing folder → Open from Google Drive** with the same account and select that file. On another PC, right-click **Source folder** and choose **Open from Google Drive**. Google Drive for desktop is optional.
 
 If you copied an entire PC folder into Drive, right-click **Source folder → Open PC folder in Google Drive**. This separate mode requests full Drive access to sync **My Drive → Z Note notebook** with its original **pages**, **images** and **deleted** subfolders. Choose the corresponding folder option on iPhone. Windows keeps previously configured client settings. Live sign-in and physical PC-to-iPhone sync still need verification for this release.
 
@@ -157,6 +157,10 @@ Keep the downloaded Z Note app open and explicitly connect it on each launch. Yo
 See the [AI connection setup guide](integrations/z-note-mcp/README.md). The local plugin requires Codex for Windows and standalone Node.js 22 or later. Downloading Z Note does not install the plugin or connect any notebooks. ChatGPT web needs a separately configured authenticated MCP connection or Secure MCP Tunnel and the applicable account/workspace permissions; the local Codex installer does not connect the ChatGPT website.
 
 The v2.10.0 full portable package includes **Install Z Note for Codex.cmd**. It checks prerequisites, asks before installing, and copies the plugin to this Windows user's Local AppData folder. Users who receive automatic app updates can extract the full ZIP separately to run this optional installer, then continue opening their updated Z Note app from its usual location. Setup does not select or connect any notebook for them.
+
+## Mobile testing
+
+See the [iOS and Android source prerelease](https://github.com/Zwe-e-e/z-note/releases/tag/mobile-v2.8.0-build.7), [mobile support](https://zwe-e-e.github.io/z-note/support.html) and [mobile privacy policy](https://zwe-e-e.github.io/z-note/privacy.html). Test builds use separate store distribution. Mobile local folder exports are JSON snapshots.
 
 ## License and support
 

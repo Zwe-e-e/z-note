@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Get help with Z Note for iPhone and Android. Learn how to back up your notes and open your notebook on another device.">
+  <meta name="referrer" content="no-referrer">
+  <title>Support · Z Note</title>
+  <link rel="icon" href="app/img/icon.png">
+  <link rel="stylesheet" href="app/css/theme.css">
+  <style>
+    html, body { height: auto; }
+    body { min-height: 100vh; overflow: auto; background: #eee8d8; margin: 0; color: #2a2823; font: 1rem/1.65 var(--font-sans, system-ui); }
+    .wrap { max-width: 54rem; margin: auto; padding: 0 clamp(12px, 4vw, 32px) 2rem; }
+    header, nav, .brand, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1.15rem; }
+    header, footer { justify-content: space-between; padding: 1.35rem 0; }
+    .brand { gap: .6rem; text-decoration: none; color: #2a2823; font: 1.8rem var(--font-hand, Georgia); }
+    nav, footer { font-size: 0.95rem; }
+    a { color: #2e4a8c; text-decoration: underline; text-underline-offset: .22em; overflow-wrap: anywhere; }
+    [aria-current="page"] { color: #2a2823; font-weight: 650; text-decoration: none; }
+    a:focus-visible { outline: 3px solid #2e4a8c; outline-offset: 4px; }
+    .skip { position: absolute; left: .75rem; top: -12rem; background: white; padding: .6rem; }
+    .skip:focus { top: .75rem; }
+    main { padding: clamp(1.1rem, 5.5vw, 3.6rem); border: 1px solid #c4b89d; border-radius: 5px 8px 4px 7px; background: #fcf8ec; box-shadow: 5px 7px 0 #d8d0bb; overflow-wrap: anywhere; }
+    .kicker { font: 650 .78rem/1.5 var(--font-sans, system-ui); letter-spacing: .12em; color: #2e4a8c; text-transform: uppercase; margin: 0 0 .8rem; }
+    h1 { font: 400 clamp(2.15rem, 6vw, 3.45rem)/1.19 var(--font-hand, Georgia); margin: 0 0 1rem; }
+    h1 span { background: linear-gradient(transparent 70%, #ffe372 70%, #ffe372 93%, transparent 93%); }
+    h2 { font: 650 1.2rem/1.38 var(--font-sans, system-ui); color: #2e4a8c; margin: 0 0 .65rem; }
+    p, ul, ol { margin: .7rem 0; }
+    ul, ol { padding-left: 1.4rem; }
+    li + li { margin-top: .65rem; }
+    li::marker { color: #2e4a8c; font-weight: 650; }
+    section { border-top: 1px dashed #c4b89d; margin-top: 1.6rem; padding-top: 1.5rem; }
+    .lead { font: 1.17rem/1.6 var(--font-serif, Georgia); color: #4b453b; }
+    .meta, footer { color: #5f584b; }
+    .meta { font-size: .94rem; }
+    code { font-size: .94em; }
+    @media print { body, main { background: white; } main { border: 0; box-shadow: none; padding: 0; } header, footer { display: none; } h2 { break-after: avoid; } }
+  </style>
+</head>
+<body>
+  <a href="#main" class="skip">Skip to content</a>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="./" aria-label="Z Note home"><img src="app/img/icon.png" width="38" height="38" alt="">Z Note</a>
+      <nav aria-label="Z Note">
+        <a href="support.html" aria-current="page">Support</a>
+        <a href="privacy.html">Privacy policy</a>
+      </nav>
+    </header>
+    <main id="main">
+      <p class="kicker">Z Note · iPhone and Android</p>
+      <h1><span>Z Note support</span></h1>
+      <p class="lead">Need help with a notebook, backup or sync? Visit <a href="https://github.com/Zwe-e-e/z-note/issues">Z Note support on GitHub</a>. Reports are public. Include your device type, app version and a description of the problem. Leave out names, account details, file paths, receipts, screenshots of notes and sign-in codes.</p>
+      <p class="meta">Your app version appears at the bottom of the sidebar.</p>
+
+      <section id="start">
+        <h2>Start on one device</h2>
+        <p>Use Z Note offline without an account. Open the sidebar and choose <strong>New</strong> to add a page. Your notes stay on this device. Keep a separate backup before changing phones, clearing app data or reinstalling Z Note.</p>
+      </section>
+
+      <section id="backup">
+        <h2>Back up or restore your notes</h2>
+        <ol>
+          <li>In the sidebar, open <strong>Sync &amp; backup</strong>.</li>
+          <li>Choose <strong>Download backup</strong>. Save the JSON file in a private location outside the app. It contains pages, pictures and receipts.</li>
+          <li>To save a separate copy, choose <strong>Save to local folder</strong>. This is a snapshot. Later edits won’t change that copy.</li>
+          <li>To restore, back up current notes first. If connected, choose <strong>More sync options → Stop syncing on this device</strong>. Choose <strong>Restore from backup</strong> and select the JSON backup.</li>
+          <li>Choose <strong>Add to my notebook</strong> if you want to keep pages unique to each copy. For a page in both copies, the newer edit wins. Check the result before reconnecting.</li>
+        </ol>
+      </section>
+
+      <section id="drive">
+        <h2>Open the same Google Drive file on another device</h2>
+        <p>Google sign-in currently requires an approved Google account for testing. If you already have a Z Note file, open it instead of creating another. A file ending in <code>.znote.json</code> is different from a folder of PC notebook files or a downloaded backup.</p>
+        <ol>
+          <li>Start on the device that has your notes. On Windows, use <strong>Sync &amp; backup → Save on Google Drive</strong>. On a phone, use <strong>Sync &amp; backup → Save on Google Drive</strong>. If you already have a connected file, sync it instead. Wait for the save to finish.</li>
+          <li>On the phone you’re connecting, choose <strong>Sync &amp; backup → Open from existing folder → Open from Google Drive</strong>. Sign in with the same Google account and select the same notebook file.</li>
+          <li>If prompted, choose <strong>Combine both</strong> only if you want to upload this phone’s notes, photos, receipts and trash to that file too.</li>
+          <li>Choose <strong>Sync now</strong> before switching devices. Wait for it to finish, then sync the other device before editing. If the same page changes on both devices, the newer version wins.</li>
+        </ol>
+        <p>On iPhone, <strong>Open PC folder in Google Drive</strong> is a separate option for a copied <strong>My Drive → Z Note notebook</strong> folder that contains <code>pages</code>, <code>images</code> and <code>deleted</code>. This requires additional Google permission.</p>
+      </section>
+
+      <section id="onedrive">
+        <h2>Use a OneDrive folder</h2>
+        <p>Choose <strong>Sync &amp; backup → Open from existing folder → Open OneDrive notebook</strong>. Sign in with the account that holds your files and select the same notebook folder. Use <strong>More sync options → Create notebook in OneDrive</strong> only for a new location. A work or school account may require administrator approval.</p>
+      </section>
+
+      <section id="help">
+        <h2>If something is missing</h2>
+        <p>Keep the device with your most complete notes intact. Download a backup there before trying another connection. Check the provider, account, file name and last sync on each device. A copied folder will not appear in the list of Google Drive notebook files.</p>
+        <p>Avoid resetting or reinstalling the app to fix sync. The developer cannot recover a notebook from a central server. For more details, see <a href="privacy.html#delete">how Z Note stores and removes your data</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <a href="https://github.com/Zwe-e-e/z-note/issues">Z Note support on GitHub</a>
+      <a href="#main">Back to top</a>
+    </footer>
+  </div>
+</body>
+</html>
