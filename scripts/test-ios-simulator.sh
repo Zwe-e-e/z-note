@@ -102,6 +102,13 @@ if [[ "$FAMILY" != storage ]]; then
 fi
 )
 
+if [[ "${ZNOTE_IOS_MEDIUM_CAPTURE_ONLY:-0}" == 1 ]]; then
+  [[ "$DEVICE_TYPE" == "com.apple.CoreSimulator.SimDeviceType.iPhone-16" ]] || { echo 'An iPhone 16 runtime is required.' >&2; exit 1; }
+  echo 'Capturing four synthetic pages on an isolated iPhone 16.'
+  run_device iphone "$DEVICE_TYPE"
+  exit 0
+fi
+
 run_device storage "$DEVICE_TYPE"
 echo 'Real WKWebView notes, photo bytes/revisions, settings and backup restore survived terminate/relaunch and same-build reinstall.'
 

@@ -1,0 +1,37 @@
+name: iPhone 16 store screenshots
+
+on:
+  push:
+    branches: ['mobile-preview/store-iphone-medium-2.8.0']
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build unsigned simulator app from reviewed source
+        run: |
+          export ZNOTE_IOS_BUILD_DIR="$RUNNER_TEMP/znote-ios-build"
+          echo "ZNOTE_IOS_BUILD_DIR=$ZNOTE_IOS_BUILD_DIR" >> "$GITHUB_ENV"
+          bash scripts/build-ios.sh simulator
+      - name: Capture synthetic content on one new iPhone 16
+        env:
+          ZNOTE_IOS_MEDIUM_CAPTURE_ONLY: '1'
+        run: bash scripts/test-ios-simulator.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-medium-screens
+          path: ${{ runner.temp }}/znote-ios-build/screenshots/iphone/*.png
+          if-no-files-found: error
+          retention-days: 7

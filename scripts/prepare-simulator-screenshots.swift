@@ -14,7 +14,7 @@ guard args.count >= 5 else { fail("Expected input, output, run and phase names."
 let input = URL(fileURLWithPath: args[1], isDirectory: true)
 let output = URL(fileURLWithPath: args[2], isDirectory: true)
 let sizes: [String: Set<String>] = [
-    "iphone": ["1320x2868", "1290x2796"],
+    "iphone": ["1320x2868", "1290x2796", "1179x2556", "1206x2622"],
     "ipad": ["2064x2752", "2048x2732"]
 ]
 guard let allowed = sizes[output.lastPathComponent],

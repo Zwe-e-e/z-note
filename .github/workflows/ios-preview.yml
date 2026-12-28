@@ -3,7 +3,7 @@ name: iOS preview validation
 on:
   workflow_dispatch:
   push:
-    branches: ['mobile-preview/**']
+    branches: ['mobile-preview/**', '!mobile-preview/store-iphone-medium-2.8.0']
     paths:
       - 'ios/**'
       - 'app/**'
