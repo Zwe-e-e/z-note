@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How Z Note handles notes, photos, receipts, backups and optional Google Drive or OneDrive sync on iPhone and Android.">
+  <meta name="description" content="How Z Note handles notes, photos, receipts, backups and optional Google Drive sync on iPhone and Android.">
   <meta name="referrer" content="no-referrer">
   <title>Privacy policy · Z Note</title>
   <link rel="icon" href="app/img/icon.png">
@@ -62,20 +62,20 @@
 
       <section id="cloud">
         <h2>What happens when you connect cloud storage</h2>
-        <p>Sync is optional. Z Note communicates directly with the provider you choose over HTTPS. A sync includes all notebooks on the device, including attachments, trash and records of deletions. Edits and deletions can reach other connected devices. People who already have access to your chosen cloud location may be able to see these files.</p>
+        <p>Sync is optional. Starting with Android 2.8.0 (2080008) and iOS 2.8.0 (8), Google Drive is the only cloud sync provider. Z Note connects directly over HTTPS. A sync includes all notebooks on the device, including attachments, trash and records of deletions. Edits and deletions can reach other connected devices. People who already have access to your chosen cloud location may be able to see these files.</p>
         <ul>
           <li><strong>Google Drive file.</strong> Z Note uses limited file access to create, find, open and update its notebook files. It reads file names, IDs, sizes and revision information. Android also uses Google Play services for authorization and stores a Drive account identifier to keep the same account connected.</li>
           <li><strong>Google Drive folder on iPhone.</strong> Opening a copied PC folder is a separate option. Google requests full Drive access so the app can see files added by your PC. Z Note uses this permission to locate <strong>My Drive → Z Note notebook</strong> and sync that notebook’s pages, attachments and deletion records. You can decline and use the single file option.</li>
-          <li><strong>Microsoft OneDrive.</strong> Microsoft requests permission to read and write your files and to maintain access. Z Note lists folders so you can choose a location, then reads, creates and updates the notebook files there. Your organization may control access and retention.</li>
+          <li><strong>Earlier mobile builds.</strong> Older versions also offered OneDrive with permission to read and write files and maintain access. The update removes that connection and its saved credentials from this device. It does not delete files in OneDrive, move them to Google Drive or revoke permissions in your Microsoft account.</li>
         </ul>
-        <p>Google and Microsoft handle sign-in. Z Note does not ask for your account password. Your phone keeps connection details such as file and folder identifiers. On iPhone, Z Note uses the Keychain for saved sign-in tokens. On Android, Google Play services handles Google authorization, and Z Note uses the Android Keystore to protect saved OneDrive credentials.</p>
+        <p>Google handles sign-in. Z Note does not ask for your account password. Your phone keeps connection details such as file and folder identifiers. On iPhone, Z Note uses the Keychain for saved sign-in tokens. On Android, Google Play services handles Google authorization.</p>
         <p>Z Note uses data received from Google APIs only to provide the sync features you request. Its use and transfer of this data follow the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
       </section>
 
       <section>
         <h2>Who can access your information</h2>
         <p>Z Note has no advertising, tracking or analytics service. The developer does not sell notebook data, use it for advertising or train AI models on it. Sync sends your data to your chosen account. The developer receives no copy through sync.</p>
-        <p>The provider processes sign-in, file contents, account and technical information under its own terms. Read the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> or <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft Privacy Statement</a>. External links open other services. GitHub Pages hosts this website and may log visits under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
+        <p>The provider processes sign-in, file contents, account and technical information under its own terms. Read the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and, for earlier builds using OneDrive, the <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft Privacy Statement</a>. External links open other services. GitHub Pages hosts this website and may log visits under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
         <p>Notebook files and exported backups can contain readable personal information. Z Note does not add a password or end-to-end encryption to them. Protect your device and cloud account, check sharing permissions and keep backups in a private location. Your operating system may also keep device backups according to its settings.</p>
       </section>
 
@@ -83,7 +83,7 @@
         <h2>How to remove your data</h2>
         <ul>
           <li><strong>Delete a page.</strong> Move it to Trash, then choose <strong>Delete forever</strong> to remove it from your notebook. Review pictures in Snips separately. A file may still be used by another page. Sync connected devices if you want them to receive the deletion.</li>
-          <li><strong>Stop sync.</strong> Under <strong>Sync &amp; backup → More sync options</strong>, disconnect Google Drive or OneDrive on each device. You can also revoke Z Note’s access in your Google or Microsoft account. Disconnecting keeps your existing local and cloud copies.</li>
+          <li><strong>Stop sync.</strong> Under <strong>Sync &amp; backup → More sync options</strong>, disconnect Google Drive on each device. You can also revoke Z Note’s access in your Google or Microsoft account. Disconnecting keeps your existing local and cloud copies.</li>
           <li><strong>Remove all copies.</strong> Disconnect first. Delete local app data on each device, the notebook file or folder in cloud storage, and any exported backups. Check the provider’s trash, file history and retention settings. Clearing local data can permanently erase notes that have no other copy.</li>
         </ul>
         <p>Notes stay in app storage until you delete them or remove the app’s data. Sync keeps identifiers and timestamps for deleted items to prevent older copies from restoring them. These markers become eligible for cleanup after 180 days during sync. Copies in separate backups, other devices or cloud history can remain longer.</p>
